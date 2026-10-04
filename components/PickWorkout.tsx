@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { adjustedLine, readConstraints } from "@/lib/adjust";
 import type { Constraints } from "@/lib/constraints";
-import { nameOf } from "@/lib/exercises";
+import { byId, nameOf } from "@/lib/exercises";
+import { Pill } from "./ui";
 import { generateRoutine } from "@/lib/engine";
 import { count } from "@/lib/plural";
 import { libraryChoices, sameLineup, weekChoices } from "@/lib/workouts";
@@ -95,6 +96,13 @@ export default function PickWorkout({
   onBack: () => void;
 }) {
   const [adjusting, setAdjusting] = useState(false);
+  /*
+    A workout picked off this list used to start the moment it was tapped,
+    which is fine for the plan she already knows and a guess for anything
+    else: a saved "Legs and abs" from three weeks ago is a name, not a lineup
+    she can see. So a tap opens it first, and Start is the second tap.
+  */
+  const [preview, setPreview] = useState<{ choice: WorkoutChoice; under?: string } | null>(null);
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
 
@@ -242,6 +250,50 @@ export default function PickWorkout({
     </li>
   );
 
+  if (preview) {
+    const { choice, under } = preview;
+    return (
+      <main className="mx-auto flex w-full max-w-[430px] flex-1 flex-col px-6 pb-10 pt-12">
+        <div className="flex items-start justify-between gap-4">
+          <p className="label text-cyan">Just today</p>
+          <button
+            type="button"
+            onClick={() => setPreview(null)}
+            className="head tap -mt-0.5 shrink-0 text-body text-cyan transition-opacity hover:opacity-70"
+          >
+            Back
+          </button>
+        </div>
+        <h1 className="statement mt-2 text-figure text-fg">{choice.label}</h1>
+        <p className="mt-1 text-emphasis text-dim">
+          {count(choice.exercises.length, "lift")}
+          {under ? ` · ${under}` : ""}
+        </p>
+
+        <ul className="mt-6 overflow-hidden rounded-2xl bg-card">
+          {choice.exercises.map((e) => (
+            <li
+              key={e.exerciseId}
+              className="flex min-h-14 items-center justify-between gap-3 border-t border-line px-[18px] py-3 first:border-t-0"
+            >
+              <span className="head min-w-0 truncate text-emphasis text-fg">{nameOf(e.exerciseId)}</span>
+              <span className="tabular shrink-0 text-body text-dim">
+                {byId(e.exerciseId)?.cardio ? count(e.reps, "minute") : `${e.sets} × ${e.reps}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-body leading-snug text-dim">
+          Your week stays as it is. The weights come from what you lifted last time.
+        </p>
+
+        <div className="mt-auto pt-8">
+          <Pill onClick={() => onPick(choice)}>Start workout</Pill>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-[430px] flex-1 flex-col px-6 pb-10 pt-12">
       <div className="flex items-start justify-between gap-4">
@@ -355,7 +407,10 @@ export default function PickWorkout({
                 under="Saved by you"
                 exercises={w.exercises}
                 onClick={() =>
-                  onPick({ label: w.name, exercises: w.exercises, template: w.template })
+                  setPreview({
+                    choice: { label: w.name, exercises: w.exercises, template: w.template },
+                    under: "Saved by you",
+                  })
                 }
               />
             ))}
@@ -374,7 +429,10 @@ export default function PickWorkout({
                 under={`Your ${onDays(c.days)}`}
                 exercises={c.exercises}
                 onClick={() =>
-                  onPick({ label: c.label, exercises: c.exercises, template: c.template })
+                  setPreview({
+                    choice: { label: c.label, exercises: c.exercises, template: c.template },
+                    under: `Your ${onDays(c.days)}`,
+                  })
                 }
               />
             ))}
@@ -393,7 +451,10 @@ export default function PickWorkout({
                 under="Not in your week any more"
                 exercises={c.exercises}
                 onClick={() =>
-                  onPick({ label: c.label, exercises: c.exercises, template: c.template })
+                  setPreview({
+                    choice: { label: c.label, exercises: c.exercises, template: c.template },
+                    under: "Not in your week any more",
+                  })
                 }
               />
             ))}
@@ -412,10 +473,9 @@ export default function PickWorkout({
                 hint={c.template.hint}
                 exercises={c.exercises}
                 onClick={() =>
-                  onPick({
-                    label: c.template.label,
-                    exercises: c.exercises,
-                    template: c.template.id,
+                  setPreview({
+                    choice: { label: c.template.label, exercises: c.exercises, template: c.template.id },
+                    under: c.template.hint,
                   })
                 }
               />
