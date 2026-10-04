@@ -42,6 +42,7 @@ export default function RestTimer({
   setsLeft,
   onDone,
   onEnd,
+  oneMore,
 }: {
   seconds: number;
   deadline?: number;
@@ -106,6 +107,8 @@ export default function RestTimer({
    */
   onDone: (minutesDone?: number) => void;
   onEnd: () => void;
+  /** One more set of the lift just finished, offered while resting before the next one. */
+  oneMore?: { name: string; onAdd: () => void };
 }) {
   const working = mode === "work";
   // A target timestamp, not a decrementing counter: phones suspend timers when
@@ -128,8 +131,7 @@ export default function RestTimer({
   const progress = seconds > 0 ? (seconds - left) / seconds : 1;
 
   // The one moment this screen speaks up: a soft bell and a buzz when rest is
-  // over. It still never advances on its own — someone in a gym decides when
-  // they are ready — it only says the wait it suggested has passed.
+  // over.
   useEffect(() => {
     if (done && !rang.current) {
       rang.current = true;
@@ -137,6 +139,24 @@ export default function RestTimer({
       haptic("best");
     }
   }, [done]);
+
+  /*
+    Then it moves on to the next set by itself.
+
+    It used to stop here and wait for "Next set", on the reasoning that she
+    decides when she is ready. In practice the bell already said so, and the
+    extra tap was one more thing to do with chalk on her hands; she asked for
+    it to go. A short beat first, so the bell is heard before the screen
+    changes. Work mode (a cardio block) still waits: that is logging a time,
+    not leaving a rest.
+  */
+  const finishRest = useRef(onDone);
+  finishRest.current = onDone;
+  useEffect(() => {
+    if (!done || working) return;
+    const t = setTimeout(() => finishRest.current(), 1200);
+    return () => clearTimeout(t);
+  }, [done, working]);
 
   /** Minutes actually spent, rounded to the nearest one and never zero. */
   const spent = () => Math.max(1, Math.round((seconds - left) / 60));
@@ -331,6 +351,19 @@ export default function RestTimer({
         one, so a plus that silently did something would be a plus that did
         nothing as far as anyone standing here can tell.
       */}
+      {!working && oneMore && (
+        // .tap's own margin beats a layered mt-*, so the spacing is on the wrapper.
+        <div className="mt-5 text-center">
+          <button
+            type="button"
+            onClick={oneMore.onAdd}
+            className="head tap text-body text-cyan transition-opacity hover:opacity-70"
+          >
+            One more set of {oneMore.name}
+          </button>
+        </div>
+      )}
+
       {!working && (onAddSet || onDropSet) && (
         <div className="mt-3 flex items-center justify-center gap-3">
           <button

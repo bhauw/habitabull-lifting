@@ -26,6 +26,7 @@ export default function SetRow({
   incline = false,
   hold = false,
   lastTime,
+  lastLabel = "Last time",
   plates = false,
   bar = DEFAULT_BAR_LB,
   onBar,
@@ -41,6 +42,8 @@ export default function SetRow({
   hold?: boolean;
   /** What this set was last time, if there is a last time. */
   lastTime?: string;
+  /** "Last time" before her first set of the lift, "Last set" after it. */
+  lastLabel?: string;
   /**
    * Load the bar instead of stepping the number. Barbell lifts only — the
    * caller decides, because a dumbbell press has no bar and a cable machine
@@ -92,7 +95,7 @@ export default function SetRow({
       {lastTime && (
         <p className="mt-1 flex items-center gap-2.5 text-body text-dim">
           <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-dim" />
-          Last time: {lastTime}
+          {lastLabel}: {lastTime}
         </p>
       )}
     </div>

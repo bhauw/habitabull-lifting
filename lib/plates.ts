@@ -1,4 +1,4 @@
-import type { Profile } from "./types";
+import type { Exercise, Profile } from "./types";
 
 /**
  * Loading a barbell, which is the one piece of arithmetic this app asks people
@@ -125,6 +125,54 @@ export function withLoadTheBar(profile: Profile, on: boolean): Profile {
   return on
     ? { ...profile, loadTheBar: true, weightInput: "plates" }
     : { ...profile, loadTheBar: false };
+}
+
+/*
+  Lifts the library files under dumbbells, bodyweight or a machine that are
+  done just as often with a loaded bar. A barbell RDL is standard, and a Smith
+  machine is a bar on rails with plates on it. The glute bridge stays out: the
+  library tracks it as bodyweight with no load, and its loaded version is the
+  hip thrust, which is already a barbell lift.
+  Left out on purpose: plate-loaded machines with no bar (leg press, hack
+  squat) and the T-bar row, which loads one end only, because the loader draws
+  a bar with a plate on each end and would be describing the wrong thing.
+*/
+const BAR_TOO = new Set([
+  "romanian-deadlift",
+  "walking-lunge",
+  "bulgarian-split-squat",
+  "smith-squat",
+]);
+
+/** Whether a lift can be loaded on a bar at all. */
+export function canLoadBar(e: Pick<Exercise, "id" | "equipment" | "increment"> | undefined): boolean {
+  if (!e || e.increment <= 0) return false;
+  return e.equipment === "barbell" || BAR_TOO.has(e.id);
+}
+
+/**
+ * Whether this lift shows the plate loader right now.
+ *
+ * A barbell lift follows her one choice for barbell lifts. A lift filed under
+ * other kit follows its own: choosing the bar on her Romanian deadlift should
+ * not put a bar on the dumbbell version she does on another day.
+ */
+export function loadsBar(
+  profile: Pick<Profile, "loadTheBar" | "weightInput" | "barLifts">,
+  e: Pick<Exercise, "id" | "equipment" | "increment"> | undefined
+): boolean {
+  if (!e || !canLoadBar(e)) return false;
+  if (e.equipment === "barbell") return offersPlates(profile) === true && profile.weightInput === "plates";
+  return (profile.barLifts ?? []).includes(e.id);
+}
+
+/** Switch the loader on or off for one lift, from that lift's own screen. */
+export function withBarOn(profile: Profile, e: Pick<Exercise, "id" | "equipment">, on: boolean): Profile {
+  if (e.equipment === "barbell") {
+    return on ? { ...profile, loadTheBar: true, weightInput: "plates" } : { ...profile, weightInput: "steppers" };
+  }
+  const rest = (profile.barLifts ?? []).filter((id) => id !== e.id);
+  return { ...profile, barLifts: on ? [...rest, e.id] : rest };
 }
 
 /**

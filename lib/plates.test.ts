@@ -11,6 +11,8 @@ import {
   withLoadTheBar,
 } from "./plates";
 import type { Profile } from "./types";
+import { canLoadBar, loadsBar, withBarOn } from "./plates";
+import { byId } from "./exercises";
 
 describe("totalWeight", () => {
   it("counts both sides, which is the whole point", () => {
@@ -197,5 +199,48 @@ describe("answering load the bar", () => {
     expect(withLoadTheBar(her, true)).toMatchObject({ name: "QA", barLb: 35 });
     expect(withLoadTheBar(her, false)).toMatchObject({ name: "QA", barLb: 35 });
     expect(her.loadTheBar).toBeUndefined();
+  });
+});
+
+describe("which lifts get the bar", () => {
+  const base = { name: "Lucy", level: "new", trainingDays: [1], equipment: ["barbell"], restSec: 90 } as unknown as Profile;
+  const on = { ...base, loadTheBar: true, weightInput: "plates" } as Profile;
+
+  it("includes every barbell lift, hip thrust among them", () => {
+    for (const id of ["back-squat", "deadlift", "hip-thrust", "bench-press", "barbell-row", "overhead-press"]) {
+      expect(canLoadBar(byId(id)), id).toBe(true);
+    }
+  });
+
+  it("includes lifts filed under other kit that are done with a bar too", () => {
+    for (const id of ["romanian-deadlift", "walking-lunge", "bulgarian-split-squat", "smith-squat"]) {
+      expect(canLoadBar(byId(id)), id).toBe(true);
+    }
+  });
+
+  it("leaves out machines with no bar, dumbbell-only lifts and bodyweight work", () => {
+    for (const id of ["leg-press", "db-curl", "plank", "push-up", "glute-bridge"]) {
+      expect(canLoadBar(byId(id)), id).toBe(false);
+    }
+  });
+
+  it("shows the bar on barbell lifts from the one barbell choice", () => {
+    expect(loadsBar(on, byId("hip-thrust"))).toBe(true);
+    expect(loadsBar({ ...on, weightInput: "steppers" }, byId("hip-thrust"))).toBe(false);
+    expect(loadsBar(base, byId("hip-thrust"))).toBe(false);
+  });
+
+  it("keeps a separate choice for each lift filed under other kit", () => {
+    const rdl = byId("romanian-deadlift")!;
+    expect(loadsBar(on, rdl)).toBe(false);
+    const withRdl = withBarOn(on, rdl, true);
+    expect(loadsBar(withRdl, rdl)).toBe(true);
+    expect(loadsBar(withRdl, byId("walking-lunge"))).toBe(false);
+    expect(loadsBar(withBarOn(withRdl, rdl, false), rdl)).toBe(false);
+  });
+
+  it("turns barbell lifts on even after an earlier no thanks", () => {
+    const said = { ...base, loadTheBar: false } as Profile;
+    expect(loadsBar(withBarOn(said, byId("hip-thrust")!, true), byId("hip-thrust"))).toBe(true);
   });
 });

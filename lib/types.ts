@@ -265,6 +265,12 @@ export interface Profile {
   /** What her bar weighs. 45 unless she says otherwise. */
   barLb?: number;
   /**
+   * Lifts filed under another kit that she does with a bar anyway: a Romanian
+   * deadlift or a glute bridge with a barbell across the hips. Ids, each chosen
+   * on its own lift, because the same lift with dumbbells is common too.
+   */
+  barLifts?: string[];
+  /**
    * The old pace setting. Kept, never written, and read only when `restSec` is
    * absent: every device that installed before this stores one of these and
    * localStorage is the only copy there is. Deleting it would silently reset
