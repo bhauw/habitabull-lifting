@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mixedName, offType, sameWorkoutDays } from "./day-fit";
+import { mixedName, offType, offTypeBeyond, sameWorkoutDays } from "./day-fit";
 import type { PlannedExercise, Routine } from "./types";
 
 const lift = (exerciseId: string): PlannedExercise => ({ exerciseId, sets: 3, reps: 8, weight: 0 });
@@ -76,5 +76,28 @@ describe("which days are the same workout", () => {
       day(6, "Leg day", "legs", ["back-squat"]),
     ];
     expect(sameWorkoutDays(linked, 1)).toEqual([0, 1]);
+  });
+});
+
+describe("asking only when a day changes shape", () => {
+  it("asks about the first ab lift on a leg day", () => {
+    expect(offTypeBeyond("legs", ["back-squat", "plank"].map(lift), ["back-squat"])).toEqual(["plank"]);
+  });
+
+  it("does not ask again about a second ab lift once abs are there", () => {
+    expect(offTypeBeyond("legs", ["back-squat", "plank", "ab-crunch-machine"].map(lift), ["back-squat", "plank"])).toEqual([]);
+  });
+
+  it("asks when a group the day did not have arrives, even on a mixed day", () => {
+    expect(offTypeBeyond("legs", ["back-squat", "plank", "bench-press"].map(lift), ["back-squat", "plank"])).toEqual(["bench-press"]);
+  });
+
+  it("asks on every day type, not only legs", () => {
+    expect(offTypeBeyond("push", ["bench-press", "back-squat"].map(lift), ["bench-press"])).toEqual(["back-squat"]);
+    expect(offTypeBeyond("pull", ["barbell-row", "bench-press"].map(lift), ["barbell-row"])).toEqual(["bench-press"]);
+    expect(offTypeBeyond("upper", ["bench-press", "back-squat"].map(lift), ["bench-press"])).toEqual(["back-squat"]);
+    expect(offTypeBeyond("lower", ["back-squat", "bench-press"].map(lift), ["back-squat"])).toEqual(["bench-press"]);
+    expect(offTypeBeyond("cardio", ["treadmill", "back-squat"].map(lift), ["treadmill"])).toEqual(["back-squat"]);
+    expect(offTypeBeyond("full-body", ["bench-press", "plank"].map(lift), ["bench-press"])).toEqual([]);
   });
 });

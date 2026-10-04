@@ -77,6 +77,25 @@ export function offType(template: TemplateId | undefined, exercises: PlannedExer
 }
 
 /**
+ * Off-type lifts that bring a muscle group the day did not already have.
+ *
+ * The question is about the day changing shape, not about every lift: a
+ * second ab lift on a leg day she already kept an ab lift on, or a cable
+ * crunch added to "Legs and abs", changes nothing worth a new name.
+ */
+export function offTypeBeyond(
+  template: TemplateId | undefined,
+  exercises: PlannedExercise[],
+  before: string[]
+): string[] {
+  const had = new Set(before.map(groupOf).filter((g): g is Group => g !== null));
+  return offType(template, exercises).filter((id) => {
+    const g = groupOf(id);
+    return !before.includes(id) && g !== null && !had.has(g);
+  });
+}
+
+/**
  * A first name for a day that has grown past its type: "Legs and abs",
  * "Push, abs and legs". It is a starting point she can type over, and the
  * one the model's suggestion replaces when it can be reached.

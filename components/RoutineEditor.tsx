@@ -16,7 +16,7 @@ import {
   relabel,
   suggestName,
 } from "@/lib/workouts";
-import { mixedName, offType, sameWorkoutDays } from "@/lib/day-fit";
+import { mixedName, offType, offTypeBeyond, sameWorkoutDays } from "@/lib/day-fit";
 import type {
   Exercise,
   PlannedExercise,
@@ -271,10 +271,10 @@ export default function RoutineEditor({
   */
   const openedWith = (day: number) =>
     days.find((r) => r.day === day)?.exercises.map((e) => e.exerciseId) ?? [];
+  // Every day type asks, and so does one of her own workouts: abs added to
+  // "Legs and abs" fit, but a bench press added to it is worth a new name.
   const freshOffType = (r: Routine, exercises = r.exercises) =>
-    r.workoutId || keptMixed.includes(r.day)
-      ? []
-      : offType(r.template, exercises).filter((id) => !openedWith(r.day).includes(id));
+    keptMixed.includes(r.day) ? [] : offTypeBeyond(r.template, exercises, openedWith(r.day));
   const here = draft[dayIndex];
   const mixedHere = here ? freshOffType(here) : [];
   const mixKey =
@@ -283,8 +283,12 @@ export default function RoutineEditor({
       : "";
   useEffect(() => {
     if (!mixKey || !here) return;
-    // Never a name she already uses: "Legs and abs" taken becomes "Legs and abs 2".
-    setMixName(suggestName(mixedName(here.template, mixedHere), workouts ?? []));
+    // Named from everything on the day that is not the type, so a third group
+    // reads "Legs, abs and chest". Never a name she already uses, except the
+    // one this workout already has.
+    const all = offType(here.template, here.exercises);
+    const others = (workouts ?? []).filter((w) => w.id !== here.workoutId);
+    setMixName(suggestName(mixedName(here.template, all), others));
     mixTyped.current = false;
     const stop = new AbortController();
     const late = setTimeout(() => stop.abort(), 4000);
@@ -300,7 +304,8 @@ export default function RoutineEditor({
     })
       .then((r) => r.json())
       .then((out: { name?: string | null }) => {
-        if (out.name && !mixTyped.current) setMixName(suggestName(out.name, workouts ?? []));
+        if (out.name && !mixTyped.current)
+          setMixName(suggestName(out.name, (workouts ?? []).filter((w) => w.id !== here.workoutId)));
       })
       // Offline or slow: the app's own name is already showing.
       .catch(() => {});
@@ -345,7 +350,7 @@ export default function RoutineEditor({
       on her answer. If she makes this day its own workout, Thursday should
       still be the leg day it was; if she keeps it, keepAsType copies it over.
     */
-    const hold = twins.length > 1 && freshOffType(routine, exercises).length > 0;
+    const hold = !routine.workoutId && twins.length > 1 && freshOffType(routine, exercises).length > 0;
     setDraft(
       draft.map((r, i) => (i === dayIndex || (!hold && twins.includes(i)) ? { ...r, exercises } : r))
     );
@@ -506,6 +511,7 @@ export default function RoutineEditor({
       )
     );
     onSaveWorkout(made, routine.day);
+    setKeptMixed((k) => [...k, routine.day]);
     setNaming(false);
     setWorkoutName("");
     setSaidSo(taken ? `Updated ${name}.` : `Saved as ${name}. It is in your workouts now.`);
@@ -520,6 +526,17 @@ export default function RoutineEditor({
         ? `Kept on ${routine.label}, and added to ${others.join(" and ")} too.`
         : `Kept on ${routine.label}.`
     );
+  }
+
+  /** The question's answer on one of her own workouts: rename it in place. */
+  function renameHere(name: string) {
+    const id = routine.workoutId;
+    const clean = cleanName(name);
+    if (!id || !clean || nameClash(mine, clean, id)) return;
+    onRenameWorkout?.(id, clean);
+    setDraft(relabel(draft, id, clean));
+    setKeptMixed([...keptMixed, routine.day]);
+    setSaidSo(`Renamed to ${clean}.`);
   }
 
   function startRename(w: SavedWorkout) {
@@ -1153,16 +1170,26 @@ export default function RoutineEditor({
       */}
       {asking && (
         <section className="rise mt-2.5 rounded-2xl bg-card p-[18px]">
-          <p className="label text-dim">Its own workout?</p>
+          <p className="label text-dim">{routine.workoutId ? "A new name?" : "Its own workout?"}</p>
           <p className="mt-2 text-body leading-snug text-fg">
-            {nameOf(mixed[0])}
-            {mixed.length > 1 ? ` and ${count(mixed.length - 1, "other lift")} don't` : " doesn't"} usually
-            go on {kind.label}. Save {FULL[routine.day]} as its own workout and {kind.label} stays as it is.
+            {routine.workoutId ? (
+              <>
+                {nameOf(mixed[0])} isn&apos;t what {routine.label} says it is. Rename it so the name
+                still tells you what is in it.
+              </>
+            ) : (
+              <>
+                {nameOf(mixed[0])}
+                {mixed.length > 1 ? ` and ${count(mixed.length - 1, "other lift")} don't` : " doesn't"} usually
+                go on {kind.label}. Save {FULL[routine.day]} as its own workout and {kind.label} stays as it is.
+              </>
+            )}
           </p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              keepWorkout(mixName);
+              if (routine.workoutId) renameHere(mixName);
+              else keepWorkout(mixName);
             }}
             className="mt-3 flex items-center gap-2.5"
           >
@@ -1184,18 +1211,20 @@ export default function RoutineEditor({
               Save
             </button>
           </form>
-          {nameClash(mine, mixName) && (
+          {nameClash(mine, mixName, routine.workoutId) && (
             <p className="mt-2 text-body leading-snug text-dim">
-              You already have a {nameClash(mine, mixName)!.name}. Saving replaces it.
+              {routine.workoutId
+                ? `You already have a workout called ${nameClash(mine, mixName, routine.workoutId)!.name}. Pick another name.`
+                : `You already have a ${nameClash(mine, mixName)!.name}. Saving replaces it.`}
             </p>
           )}
           <div className="mt-4">
             <button
               type="button"
-              onClick={keepAsType}
+              onClick={routine.workoutId ? () => setKeptMixed([...keptMixed, routine.day]) : keepAsType}
               className="head tap text-body text-cyan transition-opacity hover:opacity-70"
             >
-              Keep it on {kind.label}
+              {routine.workoutId ? `Keep the name ${routine.label}` : `Keep it on ${kind.label}`}
             </button>
           </div>
         </section>
