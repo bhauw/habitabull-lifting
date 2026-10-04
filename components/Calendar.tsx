@@ -414,15 +414,14 @@ export default function Calendar({
       <section className="mt-2.5 rounded-2xl bg-card p-[18px]">
         <div className="flex items-baseline justify-between gap-3">
           <p className="label text-dim">Progress photos</p>
-          {photos.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onOpenPhotos()}
-              className="head tap shrink-0 text-body text-cyan transition-opacity hover:opacity-70"
-            >
-              See all
-            </button>
-          )}
+          {/* Always a way in, so the page's own empty state is reachable too. */}
+          <button
+            type="button"
+            onClick={() => onOpenPhotos()}
+            className="head tap shrink-0 text-body text-cyan transition-opacity hover:opacity-70"
+          >
+            {photos.length > 0 ? "See all" : "Open"}
+          </button>
         </div>
 
         {/*

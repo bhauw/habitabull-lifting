@@ -98,8 +98,14 @@ export default function ProgressPhotos({
   const [openId, setOpenId] = useState<string | null>(initialOpen ?? null);
   // Which way the last step went, so the next photo arrives from that side.
   const [heading, setHeading] = useState<-1 | 1 | null>(null);
-  // The photo she put beside her latest. Null is her first.
+  /*
+    The two photos side by side. Null is the default for that side: her first
+    on the left, her latest on the right. Either side can be any photo, which
+    is the comparison she asked for ("pick two"), not only "this one against
+    the latest".
+  */
   const [thenId, setThenId] = useState<string | null>(null);
+  const [nowId, setNowId] = useState<string | null>(null);
   // Counts Compare taps, so each one can bring the pair back into view.
   const [compared, setCompared] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -143,8 +149,15 @@ export default function ProgressPhotos({
 
   const latest = newest[0];
   const first = timeline[0];
-  const chosen = thenId && thenId !== latest?.id ? photos.find((p) => p.id === thenId) : undefined;
-  const then = chosen ?? first;
+  const chosen = Boolean(thenId || nowId);
+  // Time runs left to right whichever side she set, so an earlier "now" swaps over.
+  const pick = (id: string | null, fallback: AlbumPhoto | undefined) =>
+    (id ? photos.find((p) => p.id === id) : undefined) ?? fallback;
+  const order = (p?: AlbumPhoto) => (p ? timeline.findIndex((x) => x.id === p.id) : -1);
+  let then = pick(thenId, first);
+  let now = pick(nowId, latest);
+  if (then && now && order(then) > order(now)) [then, now] = [now, then];
+  if (then && now && then.id === now.id) [then, now] = [first, latest];
 
   const pos = openId ? timeline.findIndex((p) => p.id === openId) : -1;
   const open = pos >= 0 ? timeline[pos] : null;
@@ -161,8 +174,9 @@ export default function ProgressPhotos({
     setOpenId(next.id);
   }
 
-  function compare(id: string) {
-    setThenId(id);
+  function compare(id: string, side: "then" | "now") {
+    if (side === "then") setThenId(id);
+    else setNowId(id);
     setOpenId(null);
     setCompared((n) => n + 1);
   }
@@ -220,17 +234,20 @@ export default function ProgressPhotos({
             {chosen && (
               <button
                 type="button"
-                onClick={() => setThenId(null)}
+                onClick={() => {
+                  setThenId(null);
+                  setNowId(null);
+                }}
                 className="head tap shrink-0 text-body text-cyan transition-opacity hover:opacity-70"
               >
-                Show first
+                First and latest
               </button>
             )}
           </div>
 
-          {latest && then && then.id !== latest.id ? (
+          {then && now && then.id !== now.id ? (
             <>
-              <p className="statement mt-2.5 text-title text-fg">{apart(then.date, latest.date)}</p>
+              <p className="statement mt-2.5 text-title text-fg">{apart(then.date, now.date)}</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <Whole
                   photo={then}
@@ -238,11 +255,16 @@ export default function ProgressPhotos({
                   today={today}
                   onOpen={show}
                 />
-                <Whole photo={latest} caption="Latest" today={today} onOpen={show} />
+                <Whole
+                  photo={now}
+                  caption={now.id === latest?.id ? "Latest" : undefined}
+                  today={today}
+                  onOpen={show}
+                />
               </div>
               {timeline.length > 2 && (
                 <p className="mt-3 text-body leading-snug text-dim">
-                  Open any photo to put it beside your latest.
+                  Open any photo to put it on either side.
                 </p>
               )}
             </>
@@ -353,8 +375,9 @@ export default function ProgressPhotos({
           position={pos + 1}
           total={timeline.length}
           heading={heading}
-          // Already beside the latest, or the latest itself: nothing to put.
-          canCompare={open.id !== latest.id && open.id !== then?.id}
+          // Which side of the pair this photo already is, so that choice is not offered.
+          side={open.id === then?.id ? "then" : open.id === now?.id ? "now" : null}
+          canCompare={timeline.length > 1}
           framed={Boolean(preview)}
           onStep={step}
           onClose={() => setOpenId(null)}
@@ -416,6 +439,7 @@ function Viewer({
   position,
   total,
   heading,
+  side,
   canCompare,
   framed,
   onStep,
@@ -428,13 +452,14 @@ function Viewer({
   position: number;
   total: number;
   heading: -1 | 1 | null;
+  side: "then" | "now" | null;
   canCompare: boolean;
   /** Render inside the surrounding box rather than over the device. */
   framed: boolean;
   onStep: (n: -1 | 1) => void;
   onClose: () => void;
   onRemove: (id: string) => void;
-  onCompare: (id: string) => void;
+  onCompare: (id: string, side: "then" | "now") => void;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -562,15 +587,6 @@ function Viewer({
           >
             ←
           </button>
-          {canCompare && (
-            <button
-              type="button"
-              onClick={() => onCompare(photo.id)}
-              className="head tap min-w-0 truncate text-body text-cyan transition-opacity hover:opacity-70"
-            >
-              Compare with latest
-            </button>
-          )}
           <button
             type="button"
             onClick={() => onStep(1)}
@@ -581,6 +597,28 @@ function Viewer({
             →
           </button>
         </div>
+        {canCompare && (
+          <div className="mt-2 flex items-center justify-center gap-8">
+            {side !== "then" && (
+              <button
+                type="button"
+                onClick={() => onCompare(photo.id, "then")}
+                className="head tap text-body text-cyan transition-opacity hover:opacity-70"
+              >
+                Use as then
+              </button>
+            )}
+            {side !== "now" && (
+              <button
+                type="button"
+                onClick={() => onCompare(photo.id, "now")}
+                className="head tap text-body text-cyan transition-opacity hover:opacity-70"
+              >
+                Use as now
+              </button>
+            )}
+          </div>
+        )}
 
         <button
           type="button"
