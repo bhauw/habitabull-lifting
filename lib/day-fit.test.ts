@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { mixedName, offType, offTypeBeyond, sameWorkoutDays } from "./day-fit";
-import type { PlannedExercise, Routine } from "./types";
+import { mixedName, offType, offTypeBeyond, sameWorkoutDays, shareLineup } from "./day-fit";
+import { rememberLineup } from "./engine";
+import { syncWorkouts } from "./workouts";
+import type { PlannedExercise, Routine, SavedWorkout, Session } from "./types";
 
 const lift = (exerciseId: string): PlannedExercise => ({ exerciseId, sets: 3, reps: 8, weight: 0 });
 const day = (d: number, label: string, template: Routine["template"], ids: string[], workoutId?: string): Routine => ({
@@ -99,5 +101,73 @@ describe("asking only when a day changes shape", () => {
     expect(offTypeBeyond("lower", ["back-squat", "bench-press"].map(lift), ["back-squat"])).toEqual(["bench-press"]);
     expect(offTypeBeyond("cardio", ["treadmill", "back-squat"].map(lift), ["treadmill"])).toEqual(["back-squat"]);
     expect(offTypeBeyond("full-body", ["bench-press", "plank"].map(lift), ["bench-press"])).toEqual([]);
+  });
+});
+
+describe("finishing a session reaches the other days of that workout", () => {
+  // 2026-10-08 is a Thursday.
+  const saved: SavedWorkout = {
+    id: "test-saved-legs",
+    name: "Leg day",
+    template: "legs",
+    exercises: [lift("back-squat")],
+    createdAt: "2026-10-01T00:00:00.000Z",
+  };
+  const week: Routine[] = [
+    { day: 1, label: "Leg day", template: "legs", exercises: [lift("back-squat")], workoutId: "test-saved-legs" },
+    { day: 4, label: "Leg day", template: "legs", exercises: [lift("back-squat")], workoutId: "test-saved-legs" },
+  ];
+  const thursday: Session = {
+    date: "2026-10-08",
+    label: "Leg day",
+    exercises: [
+      { exerciseId: "back-squat", sets: [{ weight: 95, reps: 6, done: true }] },
+      { exerciseId: "leg-press", sets: [{ weight: 140, reps: 10, done: true }] },
+    ],
+  } as Session;
+
+  const finish = (routines: Routine[], session: Session, workouts: SavedWorkout[]) => {
+    const day = new Date(`${session.date}T00:00:00`).getDay();
+    const remembered = rememberLineup(routines, session);
+    const at = remembered.findIndex((r) => r.day === day && r.label === session.label);
+    const shared = shareLineup(remembered, at);
+    return { routines: shared, workouts: syncWorkouts(workouts, shared, day) };
+  };
+
+  it("adds the lift to Monday and to the saved workout, not only Thursday", () => {
+    const out = finish(week, thursday, [saved]);
+    expect(out.routines[0].exercises.map((e) => e.exerciseId)).toEqual(["back-squat", "leg-press"]);
+    expect(out.routines[1].exercises.map((e) => e.exerciseId)).toEqual(["back-squat", "leg-press"]);
+    expect(out.workouts[0].exercises.map((e) => e.exerciseId)).toEqual(["back-squat", "leg-press"]);
+  });
+
+  it("works with the week stored in either order", () => {
+    const out = finish([...week].reverse(), thursday, [saved]);
+    for (const r of out.routines) expect(r.exercises.map((e) => e.exerciseId)).toEqual(["back-squat", "leg-press"]);
+    expect(out.workouts[0].exercises.map((e) => e.exerciseId)).toEqual(["back-squat", "leg-press"]);
+  });
+
+  it("carries the lineup but leaves Monday's own numbers alone", () => {
+    const monday = { ...week[0], exercises: [{ exerciseId: "back-squat", sets: 4, reps: 5, weight: 135 }] };
+    const out = finish([monday, week[1]], thursday, [saved]);
+    expect(out.routines[0].exercises[0]).toEqual({ exerciseId: "back-squat", sets: 4, reps: 5, weight: 135 });
+  });
+
+  it("joins plain same-named days the same way, and leaves a different workout alone", () => {
+    const plain: Routine[] = [
+      { day: 1, label: "Leg day", template: "legs", exercises: [lift("back-squat")] },
+      { day: 4, label: "Leg day", template: "legs", exercises: [lift("back-squat")] },
+      { day: 6, label: "Full body A", template: "full-body", exercises: [lift("bench-press")] },
+    ];
+    const out = finish(plain, thursday, []);
+    expect(out.routines[0].exercises.map((e) => e.exerciseId)).toEqual(["back-squat", "leg-press"]);
+    expect(out.routines[2].exercises.map((e) => e.exerciseId)).toEqual(["bench-press"]);
+  });
+
+  it("carries nothing from a one-off or a quick workout", () => {
+    for (const odd of [{ adapted: true }, { freestyle: true }]) {
+      const out = finish(week, { ...thursday, ...odd } as Session, [saved]);
+      expect(out.routines[0].exercises.map((e) => e.exerciseId)).toEqual(["back-squat"]);
+    }
   });
 });

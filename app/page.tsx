@@ -40,6 +40,7 @@ import {
 import { finishSession } from "@/lib/session-memory";
 import { attended, checkinDates } from "@/lib/attendance";
 import { applyPlan } from "@/lib/plan";
+import { shareLineup } from "@/lib/day-fit";
 import { enabled, publishPlan, pushCheckins } from "@/lib/cloud";
 import { setCustomExercises } from "@/lib/exercises";
 import { relabel, removeWorkout, renameWorkout, saveWorkout, syncWorkouts, withSharedWorkout } from "@/lib/workouts";
@@ -539,15 +540,25 @@ export default function Page() {
       // A one-off "something hurts" rebuild is exempt: it changes only today.
       // Next time this day comes up, the workout you actually did returns; the
       // day library keeps it per day type, so pressing that day again does too.
-      const routines = finishing.date === today ? rememberLineup(s.routines, finishing) : s.routines;
+      const trainedOn = new Date(`${finishing.date}T00:00:00`).getDay();
+      const remembered = finishing.date === today ? rememberLineup(s.routines, finishing) : s.routines;
+      // Then onto every other day that is the same workout: a lift added at the
+      // rack on Thursday belongs on Monday's leg day too, as it would if she had
+      // added it in the editor. Only the lineup travels; each day keeps its own
+      // numbers. One-off and quick sessions changed nothing above, so nothing
+      // is carried for them either.
+      const at = remembered.findIndex((r) => r.day === trainedOn && r.label === finishing.label);
+      const routines =
+        finishing.date === today && remembered !== s.routines && at !== -1
+          ? shareLineup(remembered, at)
+          : remembered;
       return {
         ...s,
         routines,
         dayLibrary: mergeDayLibrary(s.dayLibrary, routines),
-        // And into the saved workout, if this day is one. A lift added at the
-        // rack is an edit to her workout exactly as much as one added in the
-        // editor is, and only one of the two used to survive.
-        workouts: syncWorkouts(s.workouts, routines),
+        // And into the saved workout, if this day is one, read from the day she
+        // trained rather than whichever linked day comes first in the week.
+        workouts: syncWorkouts(s.workouts, routines, trainedOn),
         sessions: upsertSession(s.sessions, finishSession(finishing, new Date().toISOString())),
       };
     });

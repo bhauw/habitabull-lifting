@@ -280,13 +280,22 @@ export function placeOn(routines: Routine[], day: number, workout: SavedWorkout)
  * week, and a workout she saved is not something the week is allowed to delete
  * the contents of behind her.
  */
-export function syncWorkouts(workouts: SavedWorkout[] = [], routines: Routine[]): SavedWorkout[] {
+export function syncWorkouts(
+  workouts: SavedWorkout[] = [],
+  routines: Routine[],
+  /**
+   * The weekday the change came from, when there is one. The first linked day
+   * in the week used to win, which after a Thursday session meant Monday's
+   * older lineup overwrote the workout and Thursday's new lift was lost.
+   */
+  sourceDay?: number
+): SavedWorkout[] {
   if (!workouts.length) return workouts;
   return workouts.map((w) => {
-    // First match wins if the same workout sits on two days. They are the same
-    // workout, so the days agree except in the moment one of them is being
-    // edited, and that edit is the one being saved right now.
-    const day = routines.find((r) => r.workoutId === w.id && r.exercises.length > 0);
+    const linked = (r: Routine) => r.workoutId === w.id && r.exercises.length > 0;
+    const day =
+      (sourceDay !== undefined ? routines.find((r) => r.day === sourceDay && linked(r)) : undefined) ??
+      routines.find(linked);
     if (!day) return w;
     return {
       ...w,

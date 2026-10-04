@@ -76,6 +76,12 @@ export function offType(template: TemplateId | undefined, exercises: PlannedExer
     });
 }
 
+/** What a lift adds to a day, in a word: "abs", "chest", "legs". */
+export function groupWord(exerciseId: string): string | null {
+  const g = groupOf(exerciseId);
+  return g ? WORD[g] : null;
+}
+
 /**
  * Off-type lifts that bring a muscle group the day did not already have.
  *
@@ -132,4 +138,34 @@ export function sameWorkoutDays(days: Routine[], index: number): number[] {
       ? r.workoutId === me.workoutId
       : !r.workoutId && (r.template ?? "full-body") === (me.template ?? "full-body") && r.label === me.label;
   return days.flatMap((r, i) => (same(r) ? [i] : []));
+}
+
+/**
+ * Carry one day's lineup to every day that is the same workout.
+ *
+ * The editor does this as she edits. Finishing a session did not: the lift
+ * she added at the rack on Thursday was written back onto Thursday alone, so
+ * Monday's leg day never got it. This is the same rule run once, after the
+ * fact, from the day she trained.
+ *
+ * It carries which lifts and in what order, never the numbers: each other day
+ * keeps its own sets, reps and weight for a lift it already had, and a lift
+ * new to it arrives as it was planned on the day it came from. What a single
+ * session logged is that session's business, not every other day's.
+ */
+export function shareLineup(routines: Routine[], at: number): Routine[] {
+  const from = routines[at];
+  if (!from || !from.exercises.length) return routines;
+  const twins = sameWorkoutDays(routines, at).filter((i) => i !== at);
+  if (!twins.length) return routines;
+  return routines.map((r, i) =>
+    twins.includes(i)
+      ? {
+          ...r,
+          exercises: from.exercises.map(
+            (e) => r.exercises.find((own) => own.exerciseId === e.exerciseId) ?? { ...e }
+          ),
+        }
+      : r
+  );
 }
