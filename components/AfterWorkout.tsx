@@ -222,7 +222,7 @@ export default function AfterWorkout({
                 Saved as {kept ?? held?.name}.
               </p>
               <p className="mt-1 text-body leading-snug text-dim">
-                It is in your saved workouts. Put it on any day from your plan.
+                It is in your custom workouts. Put it on any day from your plan.
               </p>
               {canShareWorkout && (
                 <div className="mt-4 border-t border-line pt-3.5">

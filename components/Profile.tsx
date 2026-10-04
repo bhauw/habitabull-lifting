@@ -201,7 +201,7 @@ export default function Profile({
           ))}
         {saved.length > 0 && (
           <ExpandRow
-            label="Saved workouts"
+            label="Custom workouts"
             value={String(saved.length)}
             open={openRow === "saved"}
             onToggle={() => toggle("saved")}

@@ -16,7 +16,7 @@ import {
   relabel,
   suggestName,
 } from "@/lib/workouts";
-import { mixedName, offType, offTypeBeyond, sameWorkoutDays } from "@/lib/day-fit";
+import { groupWord, mixedName, offType, offTypeBeyond, sameWorkoutDays } from "@/lib/day-fit";
 import type {
   Exercise,
   PlannedExercise,
@@ -402,8 +402,9 @@ export default function RoutineEditor({
         weight: startingWeight(meta, profile.level),
       },
     ]);
+    // Closed, not opened on its sets and swaps: opening it pushed the rest of
+    // the day off screen after every add. Edit is one tap away on its row.
     closeAdd();
-    setOpenId(id);
   };
 
   /**
@@ -514,7 +515,7 @@ export default function RoutineEditor({
     setKeptMixed((k) => [...k, routine.day]);
     setNaming(false);
     setWorkoutName("");
-    setSaidSo(taken ? `Updated ${name}.` : `Saved as ${name}. It is in your workouts now.`);
+    setSaidSo(taken ? `Updated ${name}.` : `Saved as ${name}. It is in your custom workouts now.`);
   }
 
   /** "Keep it on Leg day": the lift stays, and the other leg days get it too. */
@@ -611,6 +612,9 @@ export default function RoutineEditor({
       ? cardioLifts(used, profile.equipment)
       : strengthPicks(kind.muscles, profile.equipment, used, profile.favourites ?? [], 2);
   const kindsShown = kindOpen || describing || Boolean(weekWhy) || weekOffline;
+  // "Your days are full body on purpose" is only true of a full-body week. It
+  // used to show under a leg day too, saying something the screen contradicted.
+  const fullBodyNote = profile.level === "new" && draft.every((r) => (r.template ?? "full-body") === "full-body");
 
   /* The same small form renames a workout here and in the list of them. */
   const renameForm = (w: SavedWorkout) => (
@@ -677,7 +681,7 @@ export default function RoutineEditor({
     return (
       <main className="mx-auto flex w-full max-w-[430px] flex-1 flex-col px-6 pb-10 pt-12">
         <div className="flex items-start justify-between gap-4">
-          <p className="label text-cyan">Your workouts</p>
+          <p className="label text-cyan">Custom workouts</p>
           <button
             type="button"
             onClick={leave}
@@ -866,7 +870,19 @@ export default function RoutineEditor({
       */}
       <section className="mt-4 rounded-2xl bg-card p-[18px]">
         <div className="flex items-baseline justify-between gap-3">
-          <p id={kindLabelId} className="label text-dim">What kind of day</p>
+          <p id={kindLabelId} className="label text-dim">
+            {ownWorkout && !kindsShown ? "Custom workout" : "What kind of day"}
+          </p>
+          <div className="flex shrink-0 items-baseline gap-5">
+          {ownWorkout && !kindsShown && onRenameWorkout && renaming !== ownWorkout.id && (
+            <button
+              type="button"
+              onClick={() => startRename(ownWorkout)}
+              className="head tap shrink-0 text-body text-cyan transition-opacity hover:opacity-70"
+            >
+              Rename
+            </button>
+          )}
           <button
             ref={changeRef}
             type="button"
@@ -876,6 +892,7 @@ export default function RoutineEditor({
           >
             {kindsShown ? "Done" : "Change"}
           </button>
+          </div>
         </div>
 
         {kindsShown ? (
@@ -966,13 +983,16 @@ export default function RoutineEditor({
           )}
           </div>
         ) : (
+          ownWorkout && renaming === ownWorkout.id ? (
+            <div className="mt-3">{renameForm(ownWorkout)}</div>
+          ) : (
           <>
             <p className="head mt-2 text-head text-fg">
               {routine.workoutId ? routine.label : kind.label}
             </p>
             <p className="mt-0.5 text-body leading-snug text-dim">
               {routine.workoutId ? (
-                "One of your workouts. Pick a day type to turn it back into one."
+                `Changes here save to it${others.length ? `, and to ${others.join(" and ")}` : ""}. Change turns it back into a day type.`
               ) : (
                 <>
                   {kind.hint}
@@ -983,6 +1003,7 @@ export default function RoutineEditor({
               )}
             </p>
           </>
+          )
         )}
 
         {/*
@@ -1174,8 +1195,8 @@ export default function RoutineEditor({
           <p className="mt-2 text-body leading-snug text-fg">
             {routine.workoutId ? (
               <>
-                {nameOf(mixed[0])} isn&apos;t what {routine.label} says it is. Rename it so the name
-                still tells you what is in it.
+                {nameOf(mixed[0])} adds {groupWord(mixed[0]) ?? "something new"} to {routine.label}. Rename it
+                so the name still says what is in it.
               </>
             ) : (
               <>
@@ -1259,7 +1280,7 @@ export default function RoutineEditor({
                 onClick={() => setPane("workouts")}
                 className="head tap text-body text-cyan transition-opacity hover:opacity-70"
               >
-                Or put one of your workouts on it
+                Or put one of your custom workouts on it
               </button>
             </div>
           )}
@@ -1293,7 +1314,7 @@ export default function RoutineEditor({
           />
         </div>
       ) : (
-        (routine.exercises.length > 0 || suggestions.length > 0 || profile.level === "new") && (
+        (routine.exercises.length > 0 || suggestions.length > 0 || fullBodyNote) && (
           <div className="mt-2.5 rounded-2xl bg-card p-[18px]">
             {/* An empty day has its own Choose a lift above, so it does not get two. */}
             {routine.exercises.length > 0 && (
@@ -1327,7 +1348,7 @@ export default function RoutineEditor({
               </div>
             )}
 
-            {profile.level === "new" && (
+            {fullBodyNote && (
               <p className={`text-body text-dim ${routine.exercises.length > 0 || suggestions.length > 0 ? "mt-3" : ""}`}>
                 Your days are full body on purpose. Hitting everything twice a week beats a
                 clever split you have to remember.
@@ -1347,31 +1368,9 @@ export default function RoutineEditor({
         every other leg day, and what Leg day brings back), or one of her own
         named workouts.
       */}
-      {routine.exercises.length > 0 && onSaveWorkout && !adding && (
+      {routine.exercises.length > 0 && onSaveWorkout && !adding && (!ownWorkout || mine.length > 0) && (
         <section className="mt-2.5 rounded-2xl bg-card p-[18px]">
-          {ownWorkout && renaming === ownWorkout.id ? (
-            renameForm(ownWorkout)
-          ) : ownWorkout ? (
-            <>
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="label text-dim">Your workout</p>
-                {onRenameWorkout && (
-                  <button
-                    type="button"
-                    onClick={() => startRename(ownWorkout)}
-                    className="head tap shrink-0 text-body text-cyan transition-opacity hover:opacity-70"
-                  >
-                    Rename
-                  </button>
-                )}
-              </div>
-              <p className="head mt-2 text-emphasis text-fg">{ownWorkout.name}</p>
-              <p className="mt-1 text-body leading-snug text-dim">
-                Saved. Changes here save to it
-                {others.length ? `, and to ${others.join(" and ")}` : ""}.
-              </p>
-            </>
-          ) : naming ? (
+          {ownWorkout ? null : naming ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1442,9 +1441,11 @@ export default function RoutineEditor({
                 closeAdd();
                 setPane("workouts");
               }}
-              className="mt-4 flex min-h-11 w-full items-center justify-between gap-3 border-t border-line pt-4 text-left"
+              className={`flex min-h-11 w-full items-center justify-between gap-3 text-left ${
+                ownWorkout ? "" : "mt-4 border-t border-line pt-4"
+              }`}
             >
-              <span className="text-body text-fg">Your saved workouts</span>
+              <span className="text-body text-fg">Custom workouts</span>
               <span className="flex items-center gap-2.5 text-body text-dim">
                 {mine.length}
                 <span aria-hidden className="text-head leading-none text-cyan">

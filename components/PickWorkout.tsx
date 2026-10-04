@@ -398,7 +398,7 @@ export default function PickWorkout({
 
       {mine.length > 0 && (
         <section className="mt-6">
-          <p className="label text-dim">Your workouts</p>
+          <p className="label text-dim">Custom workouts</p>
           <ul className="mt-2.5 flex flex-col gap-2.5">
             {mine.map((w) => (
               <Row
