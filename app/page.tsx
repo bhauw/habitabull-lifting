@@ -51,9 +51,12 @@ import {
   EMPTY,
   load,
   save,
+  newSessionId,
   sessionFor,
+  sessionsOn,
   todayISO,
   upsertSession,
+  withSessionIds,
   upsertWeighIn,
 } from "@/lib/storage";
 import { arrivalMood, lastGreeting, rememberGreeting, type ArrivalMood } from "@/lib/arrival";
@@ -95,6 +98,12 @@ export default function Page() {
   const [records, setRecords] = useState<string[]>([]);
   const [today, setToday] = useState(() => todayISO());
   const [activeDate, setActiveDate] = useState<string | null>(null);
+  /*
+    Which workout is in hand, by its id. The date alone stopped being enough
+    once a day could hold two: "today's session" could be the finished
+    morning one or the evening one she has just opened.
+  */
+  const [activeId, setActiveId] = useState<string | null>(null);
   const workoutDate = ["log", "done", "after", "stopped", "comeback", "exercise"].includes(view)
     ? activeDate ?? today : today;
 
@@ -261,7 +270,11 @@ export default function Page() {
     );
   }
 
-  const draft = sessionFor(sessions, workoutDate);
+  const draft =
+    (activeId ? sessions.find((x) => x.id === activeId && x.date === workoutDate) : undefined) ??
+    sessionFor(sessions, workoutDate);
+  // Today's workout still in progress, if one is. Another can only start once it is done.
+  const openToday = sessions.find((x) => x.date === today && !x.completedAt);
   // On a rest day, "train anyway" pulls up the next routine in the rotation.
   // Sorted before the wrap-around: unsorted, "the next training day" can pick
   // a day that has already passed.
@@ -317,12 +330,17 @@ export default function Page() {
    * a saved day.
    */
   function startQuick() {
-    if (!profile || draft) return; // one record per date; never over a session
+    // Never over a workout still in progress. A finished one is left as it is
+    // and this becomes the day's next record, not a replacement for it.
+    if (!profile || openToday) return;
+    const id = newSessionId(today);
     setActiveDate(today);
+    setActiveId(id);
     launchPlaylist(profile.playlistId);
     setState((s) => ({
       ...s,
       sessions: upsertSession(s.sessions, {
+        id,
         date: today,
         label: QUICK_LABEL,
         exercises: [],
@@ -345,11 +363,18 @@ export default function Page() {
     setActiveDate(today);
     launchPlaylist(profile.playlistId);
     const isComeback = comebackNow();
-    if (!draft && routine) {
+    // Carry on with today's open workout, or reopen the finished one ("Add to
+    // today's session" means exactly that); only a day with neither gets a new one.
+    const carry = openToday ?? draft;
+    if (carry?.id) setActiveId(carry.id);
+    if (!carry && routine) {
+      const id = newSessionId(today);
+      setActiveId(id);
       setState((s) => ({
         ...s,
         sessions: upsertSession(s.sessions, {
           ...buildSession(routine, s.sessions, profile.level, today),
+          id,
           startedAt: new Date().toISOString(),
         }),
       }));
@@ -371,13 +396,18 @@ export default function Page() {
    * afterwards, which is the right offer for a day that came from nowhere.
    */
   function startFrom(choice: WorkoutChoice) {
-    if (!profile || draft) return; // one record per date; never over a session
+    // As with a quick workout: never over one in progress, and a second
+    // workout after a finished one is a record of its own.
+    if (!profile || openToday) return;
+    const id = newSessionId(today);
     setActiveDate(today);
+    setActiveId(id);
     launchPlaylist(profile.playlistId);
     const isComeback = comebackNow();
     setState((s) => ({
       ...s,
       sessions: upsertSession(s.sessions, {
+        id,
         ...buildSession(
           { day: dow, label: choice.label, template: choice.template, exercises: choice.exercises },
           s.sessions,
@@ -465,7 +495,8 @@ export default function Page() {
    */
   function importState(next: AppState) {
     setCustomExercises(next.customExercises ?? []);
-    setState(next);
+    // A backup from before session ids gets them the same way a load does.
+    setState({ ...next, sessions: withSessionIds(next.sessions ?? []) });
     setView("today");
   }
 
@@ -597,7 +628,7 @@ export default function Page() {
   }
 
   if (view === "after") {
-    const finished = sessionFor(sessions, workoutDate);
+    const finished = draft;
     if (finished) {
       return (
         <AfterWorkout
@@ -625,7 +656,7 @@ export default function Page() {
     return (
       <DayDetail
         date={dayOpen}
-        session={sessions.find((s) => s.date === dayOpen)}
+        sessions={sessionsOn(sessions, dayOpen)}
         onBack={() => setView("calendar")}
       />
     );
@@ -904,7 +935,10 @@ export default function Page() {
       <LogSession
         key={draft.date}
         session={draft}
-        history={sessions.filter((s) => s.date < draft.date)}
+        // Earlier days, and any workout already finished earlier the same day.
+        history={sessions.filter(
+          (s) => s.date < draft.date || (s.date === draft.date && s.id !== draft.id && s.completedAt)
+        )}
         profile={profile}
         onChange={updateDraft}
         onAddCustom={(e) => {
@@ -922,7 +956,8 @@ export default function Page() {
         // record has to go or Today reports a session with nothing in it.
         onExit={() => {
           if (draft.freestyle && draft.exercises.length === 0) {
-            setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.date !== draft.date) }));
+            // This one empty record, not everything else logged that day.
+            setState((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== draft.id) }));
             setView("today");
             return;
           }
@@ -950,7 +985,7 @@ export default function Page() {
   }
 
   if (view === "done") {
-    const finished = sessionFor(sessions, workoutDate);
+    const finished = draft;
     if (finished) {
       return (
         <Finished

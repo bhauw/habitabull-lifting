@@ -779,6 +779,8 @@ export function mergeRebuild(draft: Session | undefined, rebuilt: Session): Sess
       does exactly that, deliberately and in one place. Changing the equipment
       for a day she has already done is not that.
     */
+    // The same record, rebuilt: it keeps its identity.
+    id: draft.id,
     startedAt: draft.startedAt ?? rebuilt.startedAt,
     completedAt: draft.completedAt ?? rebuilt.completedAt,
     note: draft.note ?? rebuilt.note,
@@ -828,13 +830,17 @@ export function refreshOpenDay(
   date: string
 ): Session[] {
   if (!after || samePlan(before, after)) return sessions;
-  const open = sessions.find((s) => s.date === date);
-  if (!open || open.completedAt || open.freestyle) return sessions;
+  // The day's open session, not its first: a finished morning workout is not
+  // what a plan change in the afternoon should rebuild, and neither is the
+  // second workout of the day unless it is the open one.
+  const open = sessions.find((s) => s.date === date && !s.completedAt);
+  if (!open || open.freestyle) return sessions;
   const rebuilt = mergeRebuild(open, buildSession(after, sessions, level, date));
   return sessions.map((s) =>
-    s.date === date
+    s === open
       ? {
           ...rebuilt,
+          id: open.id,
           // mergeRebuild only carries these across when something was logged;
           // a day opened and not yet lifted in is still a day she opened.
           startedAt: open.startedAt,

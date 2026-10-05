@@ -96,9 +96,13 @@ it("keeps session checkpoints, notes and weight-input preference through save/lo
   const state = { ...EMPTY, profile: { name: "QA", level: "new" as const, equipment: [], trainingDays: [1], createdAt: "2026-09-28T12:00:00Z", weightInput: "plates" as const }, sessions: [s] };
   expect(save(state)).toBe(true);
   const reopened = load();
-  expect(reopened.sessions).toEqual([s]);
+  // Loading gives a session from before ids one from its date, and changes nothing else.
+  const withId = { ...s, id: `s-${s.date}` };
+  expect(reopened.sessions).toEqual([withId]);
+  // The original is kept once, untouched, beside the migrated state.
+  expect(memory.get("habitabull.v1.before-session-ids")).toBe(JSON.stringify(state));
   const restored = parseBackup(JSON.parse(JSON.stringify(buildBackup(reopened))))!.state;
-  expect(restored.sessions).toEqual([s]);
+  expect(restored.sessions).toEqual([withId]);
   expect(restored.profile?.weightInput).toBe("plates");
   expect(resumePosition(restored.sessions[0]).timer?.endsAt).toBe(200000);
 });

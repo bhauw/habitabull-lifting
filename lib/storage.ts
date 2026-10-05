@@ -51,6 +51,24 @@ export function todayISO(d = new Date()): string {
   return new Date(d.getTime() - off).toISOString().slice(0, 10);
 }
 
+/*
+  The first load after session ids arrived adds one to every stored session.
+  That changes nothing but the new field, and the original is kept beside it
+  once, untouched, so the old shape can always be got back. If storage is too
+  full to hold the copy, the ids still go on; the field is additive.
+*/
+const BEFORE_IDS = `${KEY}.before-session-ids`;
+function withIds(raw: string, sessions: Session[]): Session[] {
+  if (sessions.some((s) => !s.id)) {
+    try {
+      if (!window.localStorage.getItem(BEFORE_IDS)) window.localStorage.setItem(BEFORE_IDS, raw);
+    } catch {
+      // Full storage. The migration below loses nothing without the copy.
+    }
+  }
+  return withSessionIds(sessions);
+}
+
 export function load(): AppState {
   if (typeof window === "undefined") return EMPTY;
   resetOncePerEpoch();
@@ -66,7 +84,7 @@ export function load(): AppState {
       customExercises,
       profile: parsed.profile ?? null,
       routines: parsed.routines ?? [],
-      sessions: parsed.sessions ?? [],
+      sessions: withIds(raw, parsed.sessions ?? []),
       goal: parsed.goal ?? null,
       goalDismissed: parsed.goalDismissed,
       challenge: parsed.challenge,
@@ -128,13 +146,53 @@ export function save(state: AppState): boolean {
   return ok;
 }
 
-/** Replace the session for a date, or append it. */
+/** A new session's identity: its date, then enough to tell two on one day apart. */
+export function newSessionId(date: string, now = Date.now()): string {
+  return `s-${date}-${now.toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+}
+
+/**
+ * Give every session an id. Sessions saved before ids existed get one from
+ * their date: there was one per date then, so it is unique, and it is the same
+ * id every time that session loads. A clash (two legacy records on one date,
+ * from an old backup) gets a suffix rather than merging them.
+ */
+export function withSessionIds(sessions: Session[]): Session[] {
+  const used = new Set(sessions.map((s) => s.id).filter(Boolean));
+  return sessions.map((s) => {
+    if (s.id) return s;
+    let id = `s-${s.date}`;
+    for (let n = 2; used.has(id); n += 1) id = `s-${s.date}-${n}`;
+    used.add(id);
+    return { ...s, id };
+  });
+}
+
+/**
+ * Save a session, by its identity.
+ *
+ * This used to replace whatever session had the same date, which is how a
+ * second workout on one day overwrote the first. A session that arrives
+ * without an id is a fresh build of the day's open workout (a rebuild, a first
+ * write), so it takes the place of that day's open session if there is one,
+ * and is otherwise a new record. A finished workout is never replaced by one.
+ */
 export function upsertSession(sessions: Session[], session: Session): Session[] {
-  const i = sessions.findIndex((s) => s.date === session.date);
-  if (i === -1) return [...sessions, session];
-  const next = [...sessions];
-  next[i] = session;
-  return next;
+  let next = session;
+  if (!next.id) {
+    const open = sessions.find((s) => s.date === session.date && !s.completedAt);
+    next = { ...session, id: open?.id ?? newSessionId(session.date) };
+  }
+  const i = sessions.findIndex((s) => s.id === next.id);
+  if (i === -1) return [...sessions, next];
+  const out = [...sessions];
+  out[i] = next;
+  return out;
+}
+
+/** Every session on a date, in the order they were started. */
+export function sessionsOn(sessions: Session[], date: string): Session[] {
+  return sessions.filter((s) => s.date === date);
 }
 
 /** Replace the entry for a date, or insert it in date order. */
@@ -143,6 +201,11 @@ export function upsertWeighIn(list: WeighIn[], entry: WeighIn): WeighIn[] {
   return [...rest, entry].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * The session a date means when only one can be meant: the one still open,
+ * since that is the one to carry on with, else the last one that day.
+ */
 export function sessionFor(sessions: Session[], date: string): Session | undefined {
-  return sessions.find((s) => s.date === date);
+  const on = sessionsOn(sessions, date);
+  return on.find((s) => !s.completedAt) ?? on[on.length - 1];
 }

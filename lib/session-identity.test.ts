@@ -4,12 +4,11 @@ import { upsertSession } from "./storage";
 import type { Routine, Session } from "./types";
 
 /**
- * One session per calendar date, and what that costs.
+ * Sessions by identity, and what a rewrite of one must keep.
  *
- * `upsertSession` keys by date, so a day has exactly one record. That is right
- * for the product — the calendar, the streak and the heatmap are all per-day —
- * but it means every path that writes today's session is writing over the one
- * that is already there, and any field it forgets is gone.
+ * `upsertSession` keys by id. A day can hold more than one workout, and every
+ * path that rewrites a session (a plan swap, a rebuild) is writing over that
+ * one record, so any field it forgets is gone.
  */
 
 const TODAY = "2026-09-26";
@@ -19,6 +18,7 @@ const routine: Routine = {
 };
 const set = (w: number, r: number, done: boolean) => ({ weight: w, reps: r, done });
 const finished: Session = {
+  id: `s-${TODAY}`,
   date: TODAY,
   label: "Full body A",
   startedAt: `${TODAY}T17:00:00.000Z`,
@@ -75,21 +75,38 @@ describe("swapping the plan on a day already finished", () => {
 
 describe("training twice on the same date", () => {
   /*
-    There is one record per date by design, so a second workout is folded into
-    the first rather than filed beside it. The thing that must never happen is
-    the first one's sets going missing.
+    A second workout is its own record now, beside the first. It used to be
+    folded into the first or refused; either way, the thing that must never
+    happen is the first one's sets going missing.
   */
-  it("adds to the day rather than replacing it", () => {
+  it("keeps both workouts, the first one untouched", () => {
     const second: Session = {
-      ...finished,
-      exercises: [
-        finished.exercises[0],
-        { exerciseId: "back-squat", sets: [set(135, 5, true)] },
-      ],
+      id: `s-${TODAY}-evening`,
+      date: TODAY,
+      label: "Quick workout",
+      freestyle: true,
+      exercises: [{ exerciseId: "back-squat", sets: [set(135, 5, true)] }],
     };
     const out = upsertSession([finished], second);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual(finished);
+    expect(out[1].exercises[0].exerciseId).toBe("back-squat");
+  });
+
+  it("rewrites a workout in place by its id", () => {
+    const edited = { ...finished, note: "Felt even better." };
+    const out = upsertSession([finished], edited);
     expect(out).toHaveLength(1);
-    const done = out[0].exercises.flatMap((e) => e.sets.filter((s) => s.done));
-    expect(done).toHaveLength(4);
+    expect(out[0].note).toBe("Felt even better.");
+  });
+
+  it("files a fresh build over the day's open workout, never over a finished one", () => {
+    const open: Session = { id: `s-${TODAY}-pm`, date: TODAY, label: "Leg day", exercises: [] };
+    const rebuilt = buildSession(routine, [finished, open], "new", TODAY);
+    const out = upsertSession([finished, open], rebuilt);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual(finished);
+    expect(out[1].id).toBe(open.id);
+    expect(upsertSession([finished], rebuilt)).toHaveLength(2);
   });
 });

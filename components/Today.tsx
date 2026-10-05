@@ -108,7 +108,14 @@ export default function Today({
   const done = sessions.filter((s) => attended(s) && (s.date < today || s.completedAt));
   const last = done.map((s) => s.date).sort().at(-1);
   const mood = greetingMood(last, today);
-  const alreadyLogged = sessions.some((s) => s.date === today && s.completedAt);
+  /*
+    A day can hold more than one workout now. What this screen says about
+    today follows the one in progress when there is one, and otherwise counts
+    every workout she finished today.
+  */
+  const openToday = sessions.find((s) => s.date === today && !s.completedAt);
+  const doneToday = sessions.filter((s) => s.date === today && s.completedAt);
+  const alreadyLogged = !openToday && doneToday.length > 0;
   /*
     `alreadyLogged` is finished today, which is narrower than went today. Only
     Finish writes `completedAt`. End keeps every set and leaves the session
@@ -121,7 +128,7 @@ export default function Today({
     over lifts nobody has touched. The way back in is to carry on, not to add.
   */
   const setsLeftToday = alreadyLogged
-    ? (sessions.find((s) => s.date === today)?.exercises ?? []).reduce(
+    ? (doneToday[doneToday.length - 1]?.exercises ?? []).reduce(
         (n, e) => n + e.sets.filter((x) => !x.done).length,
         0
       )
@@ -136,7 +143,8 @@ export default function Today({
     over the top of it. What the screen offers then is the session that already
     exists: "Continue workout", or "Add to today's session".
   */
-  const started = sessions.some((s) => s.date === today);
+  // A workout still open today. A finished one does not count: another can follow it.
+  const started = Boolean(openToday);
 
   // The week as it actually stands. Shared with the rest-day arrival, which
   // draws the same seven days to make the opposite point.
@@ -283,11 +291,10 @@ export default function Today({
   );
 
   // What today came to, once it is finished.
-  const todaySession = sessions.find((s) => s.date === today && s.completedAt);
-  const loggedSets =
-    todaySession?.exercises.reduce((n, e) => n + e.sets.filter((x) => x.done).length, 0) ?? 0;
+  const todayLifts = doneToday.flatMap((s) => s.exercises);
+  const loggedSets = todayLifts.reduce((n, e) => n + e.sets.filter((x) => x.done).length, 0);
   const loggedVolume =
-    todaySession?.exercises.reduce(
+    todayLifts.reduce(
       (n, e) => n + e.sets.filter((x) => x.done).reduce((v, x) => v + x.weight * x.reps, 0),
       0
     ) ?? 0;
@@ -560,6 +567,22 @@ export default function Today({
             <Pill variant={partway ? "primary" : "ghost"} onClick={onStart}>
               {partway ? "Continue workout" : "Add to today's session"}
             </Pill>
+            {/*
+              A second workout as its own record: a run after the morning's
+              lifting, or an evening session, without it being folded into the
+              first. Adding to today's session is still the button above.
+            */}
+            {onPickWorkout && !partway && (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={onPickWorkout}
+                  className="head tap text-body text-cyan transition-opacity hover:opacity-70"
+                >
+                  Start a different workout
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <Pill

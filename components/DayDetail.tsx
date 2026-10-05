@@ -47,11 +47,15 @@ function nameList(names: string[]): string {
 export default function DayDetail({
   date,
   session,
+  sessions,
   onBack,
   crewPreview,
 }: {
   date: string;
+  /** One session. /frames passes this; the app passes `sessions`. */
   session?: Session;
+  /** Every workout on this date: a day can hold more than one. */
+  sessions?: Session[];
   onBack: () => void;
   /** Supplied instead of fetched, so /frames can show the crew day statically. */
   crewPreview?: CrewDay;
@@ -91,12 +95,18 @@ export default function DayDetail({
     and it is not a mark against her. Only when sets were actually left: every
     set logged and End instead of Finish is a whole workout, not a partial one.
   */
-  const trained = Boolean(session && attended(session));
-  const partway =
-    trained &&
-    !session?.completedAt &&
-    (session?.exercises ?? []).some((e) => e.sets.some((s) => !s.done));
-  const lifts = (session?.exercises ?? []).filter((e) => e.sets.some((s) => s.done));
+  const day = sessions ?? (session ? [session] : []);
+  const went = day.filter((x) => attended(x));
+  const trained = went.length > 0;
+  const partway = went.some(
+    (x) => !x.completedAt && x.exercises.some((e) => e.sets.some((s) => !s.done))
+  );
+  // One card of lifts per workout, so a morning and an evening session stay two.
+  const workouts = went
+    .map((x) => ({ x, lifts: x.exercises.filter((e) => e.sets.some((s) => s.done)) }))
+    .filter((w) => w.lifts.length > 0);
+  const named = went.map((x) => x.label).filter(Boolean).join(" and ");
+  const notes = went.filter((x) => x.note);
 
   const mineShared = crew?.photos.find((p) => p.mine);
   const theirs = (crew?.photos ?? []).filter((p) => !p.mine);
@@ -142,7 +152,7 @@ export default function DayDetail({
           aria-hidden
           className={`h-2.5 w-2.5 shrink-0 rounded-full ${trained ? "bg-done" : "bg-raise"}`}
         />
-        {trained ? `You trained${session?.label ? ` · ${session.label}` : ""}` : "Rest day"}
+        {trained ? `You trained${named ? ` · ${named}` : ""}` : "Rest day"}
       </p>
       {partway && (
         // Indented to hang under "You trained", past the dot and its gap.
@@ -238,12 +248,12 @@ export default function DayDetail({
         )
       )}
 
-      {session?.note && (
-        <section className="mt-2.5 rounded-2xl bg-card p-[18px]">
-          <p className="label text-dim">Notes</p>
-          <p className="mt-2 text-emphasis italic leading-snug text-fg">{session.note}</p>
+      {notes.map((x) => (
+        <section key={x.id ?? x.date} className="mt-2.5 rounded-2xl bg-card p-[18px]">
+          <p className="label text-dim">{notes.length > 1 ? `Notes · ${x.label}` : "Notes"}</p>
+          <p className="mt-2 text-emphasis italic leading-snug text-fg">{x.note}</p>
         </section>
-      )}
+      ))}
 
       {/*
         Who else showed up. Names, and a photo if they shared one — never a
@@ -302,9 +312,9 @@ export default function DayDetail({
         </section>
       )}
 
-      {lifts.length > 0 && (
-        <section className="mt-2.5 rounded-2xl bg-card p-[18px]">
-          <p className="label text-dim">What you lifted</p>
+      {workouts.map(({ x, lifts }) => (
+        <section key={x.id ?? x.date} className="mt-2.5 rounded-2xl bg-card p-[18px]">
+          <p className="label text-dim">{workouts.length > 1 ? x.label : "What you lifted"}</p>
           <ul className="mt-3 flex flex-col gap-2.5">
             {lifts.map((e) => {
               const done = e.sets.filter((s) => s.done);
@@ -321,7 +331,7 @@ export default function DayDetail({
             })}
           </ul>
         </section>
-      )}
+      ))}
 
       {/*
         A rest day gets the bull too. He turns up where there is something to

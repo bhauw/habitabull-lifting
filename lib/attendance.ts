@@ -37,7 +37,8 @@ export function attended(session: Pick<Session, "completedAt" | "exercises">): b
  * a day she went, and the crew hears about it like any other.
  */
 export function checkinDates(sessions: Session[], today: string): string[] {
-  return sessions
-    .filter((s) => s.completedAt || (s.date < today && attended(s)))
-    .map((s) => s.date);
+  // Once per date: two workouts on one day are one day she checked in.
+  return [
+    ...new Set(sessions.filter((s) => s.completedAt || (s.date < today && attended(s))).map((s) => s.date)),
+  ];
 }

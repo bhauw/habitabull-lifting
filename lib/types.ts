@@ -124,6 +124,13 @@ export interface SessionCheckpoint {
 }
 
 export interface Session {
+  /**
+   * The session's own identity. A day can hold more than one workout, so the
+   * date is not enough to tell them apart. Sessions saved before this existed
+   * are given `s-<date>` when they load, which cannot collide because there
+   * was only ever one per date.
+   */
+  id?: string;
   checkpoint?: SessionCheckpoint;
   /** ISO date, local, YYYY-MM-DD */
   date: string;
