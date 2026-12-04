@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Stepper from "./Stepper";
 import { Card, GoalBar, Pill } from "./ui";
 import { lookupBarcode, validBarcode } from "@/lib/barcode";
+import { parseTyped } from "@/lib/typed";
 import {
   dayTotals,
   entryTotals,
@@ -45,16 +46,19 @@ type Step = "pick" | "photo" | "scan" | "review";
 export const FUEL_PITCH =
   "Snap what you eat and see whether you got enough protein to recover. Nothing here counts against you, and there is no calorie target.";
 export const FUEL_PRIVACY =
-  "Your food log stays on this phone and is never shown to your crew. To read a meal, its photo or what you type is sent to an AI model (OpenAI's GPT-4o, through NYU's ITP/IMA proxy). HabitaBull doesn't store it; the proxy and OpenAI handle it under their own policies. A barcode lookup sends only the number, to Open Food Facts.";
+  "Your food log stays on this phone and is never shown to your crew. To read a meal, its photo, or a description you type that the phone can't work out itself, is sent to an AI model (OpenAI's GPT-4o, through NYU's ITP/IMA proxy). HabitaBull doesn't store it; the proxy and OpenAI handle it under their own policies. A barcode lookup sends only the number, to Open Food Facts.";
 /** Said beside the button, at the moment something is about to be sent. */
 export const SENDS_PHOTO = "Sends this photo and note to GPT-4o to read. The photo isn't saved.";
-export const SENDS_TEXT = "Sends what you typed to GPT-4o to read.";
+export const SENDS_TEXT =
+  "Amounts like \"2 eggs, 150 g rice\" are worked out on your phone. Anything else is sent to GPT-4o to read.";
 
 interface Draft {
   name: string;
   source: FuelSource;
   items: FuelItem[];
   question: string | null;
+  /** Worked out on the phone from typed amounts; nothing was sent. */
+  local?: boolean;
 }
 
 const r0 = (n: number) => Math.round(n);
@@ -270,6 +274,7 @@ export function FuelPrompt({
   const protein = sumTotals(after.map(entryTotals)).protein;
   const quick = after.length === 0 ? usuals(entries, 3) : [];
   const last = [...mine].reverse().find((id) => after.some((e) => e.id === id));
+  const lastName = last ? after.find((e) => e.id === last)?.name : undefined;
 
   function save(d: Draft) {
     const e = makeEntry(d, date);
@@ -284,9 +289,12 @@ export function FuelPrompt({
       <div aria-live="polite">
         {after.length > 0 ? (
           <div className="mt-2 flex items-baseline justify-between gap-3">
-            <p className="text-emphasis text-fg">
-              <span className="tabular">{r0(protein)}</span> g protein since you finished.
-            </p>
+            <div className="min-w-0">
+              {lastName && <p className="truncate text-emphasis text-fg">Logged {lastName}.</p>}
+              <p className={lastName ? "text-caption text-dim" : "text-emphasis text-fg"}>
+                <span className="tabular">{r0(protein)}</span> g protein since you finished.
+              </p>
+            </div>
             {last && (
               <button
                 type="button"
@@ -426,8 +434,14 @@ function Pick({
   const recent = usuals(entries);
 
   async function readText() {
-    setBusy(true);
     setMiss(null);
+    // Simple amounts never leave the phone. See lib/typed.ts.
+    const here = parseTyped(text);
+    if (here) {
+      onTyped({ ...here, source: "typed", question: null, local: true });
+      return;
+    }
+    setBusy(true);
     const r = await readMeal({ note: text.slice(0, 500) });
     setBusy(false);
     if ("estimate" in r) onTyped({ ...r.estimate, source: "typed" });
@@ -460,7 +474,7 @@ function Pick({
             id="fuel-text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="2 eggs, toast with butter, a protein shake"
+            placeholder="2 eggs, 2 slices of toast, a protein shake"
             maxLength={500}
             className="mt-2 min-h-24 w-full rounded-xl border border-line-strong bg-raise p-3 text-emphasis text-fg placeholder:text-dim"
           />
@@ -673,7 +687,7 @@ function Review({
 
   return (
     <>
-      <p className="label mt-6 text-cyan">{draft.source === "barcode" ? "From the label" : draft.source === "again" ? "Your usual" : "Best guess"}</p>
+      <p className="label mt-6 text-cyan">{draft.source === "barcode" ? "From the label" : draft.source === "again" ? "Your usual" : draft.local ? "From your amounts" : "Best guess"}</p>
       <h1 className="statement mt-2 text-display text-fg">{draft.name}</h1>
 
       <div className="mt-5 flex items-end justify-between gap-4 rounded-2xl bg-card p-[18px]">
