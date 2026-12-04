@@ -423,6 +423,7 @@ function gallery(challenge: Challenge) {
                 today={f.today}
                 onProfile={f.noop}
                 onWeighIn={f.noop}
+                  onFuel={() => {}}
                 onImport={f.noop}
                 onEditPlan={f.noop}
                 onEditWeek={f.noop}

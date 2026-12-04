@@ -1,3 +1,4 @@
+import { saneFuel } from "./fuel";
 import type { AppState } from "./types";
 
 /**
@@ -100,6 +101,8 @@ export function parseBackup(raw: unknown): { state: AppState; photos: BackupPhot
         isObj(s.challenge) && typeof s.challenge.month === "string"
           ? (s.challenge as unknown as AppState["challenge"])
           : undefined,
+      fuelOn: s.fuelOn === true ? true : undefined,
+      fuel: saneFuel(s.fuel),
     },
     photos,
   };

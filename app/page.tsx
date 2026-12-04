@@ -645,6 +645,7 @@ export default function Page() {
         today={today}
         onProfile={(p: Profile) => setState((s) => ({ ...s, profile: p }))}
         onWeighIn={saveWeighIn}
+        onFuel={(patch) => setState((s) => ({ ...s, ...patch }))}
         onImport={(next: AppState) => {
           setState(next);
           setView("today");

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import BodyWeight from "./BodyWeight";
+import Fuel from "./Fuel";
+import type { FuelEntry } from "@/lib/fuel";
 import PlaylistRow from "./PlaylistRow";
 import YourData from "./YourData";
 import { Card, Pill } from "./ui";
@@ -37,6 +39,7 @@ export default function Profile({
   today,
   onProfile,
   onWeighIn,
+  onFuel,
   onImport,
   onEditPlan,
   onEditWeek,
@@ -46,6 +49,8 @@ export default function Profile({
   today: string;
   onProfile: (p: ProfileT) => void;
   onWeighIn: (lb: number) => void;
+  /** Fuel changes: turning it on, or the new list of entries. */
+  onFuel: (patch: { fuelOn?: boolean; fuel?: FuelEntry[] }) => void;
   onImport: (s: AppState) => void;
   onEditPlan: (day?: number) => void;
   onEditWeek: () => void;
@@ -158,6 +163,17 @@ export default function Profile({
 
       {/* Body weight — moved from Progress; it is about you, not a session. */}
       <BodyWeight weighIns={state.weighIns ?? []} today={today} onSave={onWeighIn} />
+
+      {/* Fuel: protein for recovery, opt-in, beside body weight and under the same rules. */}
+      <Fuel
+        on={state.fuelOn === true}
+        entries={state.fuel ?? []}
+        today={today}
+        latestLb={state.weighIns?.[state.weighIns.length - 1]?.lb}
+        onTurnOn={() => onFuel({ fuelOn: true })}
+        onSave={(e) => onFuel({ fuel: [...(state.fuel ?? []), e] })}
+        onRemove={(id) => onFuel({ fuel: (state.fuel ?? []).filter((x) => x.id !== id) })}
+      />
 
       {/* The plan: what you train and the sets and reps behind each lift. */}
       <section className="mt-8">

@@ -1,3 +1,4 @@
+import { saneFuel } from "./fuel";
 import { setCustomExercises } from "./exercises";
 import type { AppState, Exercise, PlannedExercise, Session, WeighIn } from "./types";
 
@@ -69,6 +70,8 @@ export function load(): AppState {
       goalDismissed: parsed.goalDismissed,
       challenge: parsed.challenge,
       weighIns: saneWeighIns(parsed.weighIns),
+      fuelOn: parsed.fuelOn === true ? true : undefined,
+      fuel: saneFuel(parsed.fuel),
       dayLibrary: saneDayLibrary(parsed.dayLibrary),
     };
   } catch {

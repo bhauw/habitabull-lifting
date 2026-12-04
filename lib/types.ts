@@ -1,4 +1,5 @@
 import type { Anchor } from "./schedule";
+import type { FuelEntry } from "./fuel";
 import type { TemplateId } from "./templates";
 
 export type Level = "new" | "returning" | "experienced";
@@ -234,6 +235,10 @@ export interface AppState {
   challenge?: Challenge;
   /** Dated body-weight entries, oldest first. */
   weighIns?: WeighIn[];
+  /** Fuel is opt-in. Undefined and false both mean off. */
+  fuelOn?: boolean;
+  /** What was eaten, oldest first. Never leaves the device. */
+  fuel?: FuelEntry[];
   /** Lifts somebody added that the library does not have. */
   customExercises?: Exercise[];
   /**
