@@ -31,6 +31,7 @@ const pick = (text: string, muscle = "arms", equipment = ["dumbbell", "machine"]
   POST(
     new Request("https://app.test/api/generate", {
       method: "POST",
+      headers: { origin: "https://app.test" },
       body: JSON.stringify({ intent: "pick", muscle, equipment, text }),
     })
   );
@@ -107,6 +108,7 @@ describe("what the model is shown", () => {
     await POST(
       new Request("https://app.test/api/generate", {
         method: "POST",
+        headers: { origin: "https://app.test" },
         body: JSON.stringify({
           intent: "pick", muscle: "arms", equipment: ["dumbbell", "machine"],
           exclude: ["db-curl"], text: "biceps",
@@ -128,6 +130,7 @@ describe("building a week", () => {
     POST(
       new Request("https://app.test/api/generate", {
         method: "POST",
+        headers: { origin: "https://app.test" },
         body: JSON.stringify({ intent: "week", count, text }),
       })
     );

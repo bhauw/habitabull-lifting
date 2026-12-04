@@ -6,6 +6,7 @@ import { parseAvailability } from "@/lib/schedule";
 import { TEMPLATES, type TemplateId } from "@/lib/templates";
 import type { Equipment, Muscle } from "@/lib/types";
 import { parseWorkoutText, clampSets, clampReps } from "@/lib/import";
+import { allOf, clientIp, limiter, sameOrigin } from "@/lib/server/ratelimit";
 
 /**
  * Free text in, structured constraints out.
@@ -30,6 +31,30 @@ import { parseWorkoutText, clampSets, clampReps } from "@/lib/import";
 const PROXY = "https://itp-ima-replicate-proxy.web.app/api/create_n_get";
 const MODEL = "openai/gpt-4o-mini";
 const TIMEOUT_MS = 8000;
+
+/*
+  The same free-model exposure /api/fuel had (Lucy, Dec 3), handled the way
+  this route handles everything: by falling back. A request that is
+  cross-origin, over its limit, or arrives with GENERATE_AI_OFF=1 never
+  reaches the proxy, and gets exactly the local answer it would get if the
+  proxy were down. Nothing is refused, so the app never has to handle a new
+  error, and an import that classifies twenty lifts in a burst still works.
+
+  Looser than /api/fuel's limits because these are cheap text calls and an
+  import makes one per unknown exercise.
+*/
+const MIN = 60_000;
+const perIp = limiter([{ max: 60, ms: MIN }, { max: 600, ms: 24 * 60 * MIN }]);
+const everyone = limiter([{ max: 1200, ms: 60 * MIN }]);
+
+/** The proxy for this request, or a stand-in that fails the way a dead proxy does. */
+function modelFor(request: Request): (init: RequestInit) => Promise<Response> {
+  const ok =
+    process.env.GENERATE_AI_OFF !== "1" &&
+    sameOrigin(request) &&
+    allOf([{ lim: everyone, key: "all" }, { lim: perIp, key: clientIp(request) }], Date.now()).ok;
+  return ok ? (init) => fetch(PROXY, init) : () => Promise.reject(new Error("model skipped: off, cross-origin or over limit"));
+}
 
 const SYSTEM = `You convert a gym-goer's note into JSON constraints.
 
@@ -212,6 +237,7 @@ function sanitizeImport(raw: unknown) {
 }
 
 export async function POST(request: Request) {
+  const model = modelFor(request);
   let text = "";
   let intent = "constraints";
   let muscle: Muscle | null = null;
@@ -254,7 +280,7 @@ export async function POST(request: Request) {
     if (!name) return NextResponse.json({ error: "Bad request" }, { status: 400 });
 
     try {
-      const res = await fetch(PROXY, {
+      const res = await model({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -291,7 +317,7 @@ export async function POST(request: Request) {
       NextResponse.json({ days: parseWorkoutText(text), source: "local" });
     if (!text.trim()) return NextResponse.json({ days: [], source: "local" });
     try {
-      const res = await fetch(PROXY, {
+      const res = await model({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -323,7 +349,7 @@ export async function POST(request: Request) {
     if (!text.trim()) return local();
 
     try {
-      const res = await fetch(PROXY, {
+      const res = await model({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -366,7 +392,7 @@ export async function POST(request: Request) {
     if (!text.trim()) return local();
 
     try {
-      const res = await fetch(PROXY, {
+      const res = await model({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -404,7 +430,7 @@ export async function POST(request: Request) {
     const local = () => NextResponse.json({ ...parseAvailability(text), source: "local" });
     if (!text.trim()) return local();
     try {
-      const res = await fetch(PROXY, {
+      const res = await model({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -437,7 +463,7 @@ export async function POST(request: Request) {
   const fallback = () => NextResponse.json(parseLocally(text));
 
   try {
-    const res = await fetch(PROXY, {
+    const res = await model({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
