@@ -406,6 +406,15 @@ export default function Page() {
             setView("today");
           }}
           onSkip={() => setView("today")}
+          fuel={
+            state.fuelOn === true
+              ? {
+                  entries: state.fuel ?? [],
+                  onAdd: (e) => setState((s) => ({ ...s, fuel: [...(s.fuel ?? []), e] })),
+                  onRemove: (id) => setState((s) => ({ ...s, fuel: (s.fuel ?? []).filter((x) => x.id !== id) })),
+                }
+              : undefined
+          }
         />
       );
     }

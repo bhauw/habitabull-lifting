@@ -8,6 +8,7 @@ import {
   dayTotals,
   entryTotals,
   itemTotals,
+  loggedSince,
   macrosAgree,
   proteinTarget,
   scaleItems,
@@ -19,10 +20,12 @@ import {
 } from "@/lib/fuel";
 
 /**
- * Fuel on Progress: what you ate, measured against what lifting needs.
+ * Fuel on Profile: what you ate, measured against what lifting needs.
  *
- * Sits beside body weight and follows its rules. Off until turned on. Private
- * to the phone and never shown to the crew. Protein is the figure, because it
+ * Sits beside body weight and follows its rules. Off until turned on, and only
+ * Profile can turn it on. The log stays on the phone and is never shown to the
+ * crew; the one thing that leaves is what you ask it to read (a photo, or text
+ * you typed), and every screen that sends something says so where you tap. Protein is the figure, because it
  * is the one that serves the training; calories are a quiet line underneath
  * and nothing here ever says "over". An empty day says nothing at all.
  *
@@ -32,6 +35,20 @@ import {
  */
 
 type Step = "pick" | "photo" | "scan" | "review";
+
+/*
+  What turning Fuel on means, in the words on the switch. Exported so the
+  tests can hold the copy to the truth: an earlier draft said the food log
+  "never leaves your phone", which was not true of a meal photo, and the
+  person deciding whether to turn this on is owed the accurate version.
+*/
+export const FUEL_PITCH =
+  "Snap what you eat and see whether you got enough protein to recover. Nothing here counts against you, and there is no calorie target.";
+export const FUEL_PRIVACY =
+  "Your food log stays on this phone and is never shown to your crew. To read a meal, its photo or what you type is sent to an AI model (OpenAI's GPT-4o, through NYU's ITP/IMA proxy). HabitaBull doesn't store it; the proxy and OpenAI handle it under their own policies. A barcode lookup sends only the number, to Open Food Facts.";
+/** Said beside the button, at the moment something is about to be sent. */
+export const SENDS_PHOTO = "Sends this photo and note to GPT-4o to read. The photo isn't saved.";
+export const SENDS_TEXT = "Sends what you typed to GPT-4o to read.";
 
 interface Draft {
   name: string;
@@ -46,16 +63,78 @@ const nowHM = () => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** Downscale on the phone so a 12 MP photo becomes ~200 KB before it leaves. */
-async function toDataUrl(file: File, max = 1280): Promise<string | null> {
+/**
+ * A random id for this install, sent with each read so the server can give
+ * every phone its own allowance. Deliberately not the crew device id: that one
+ * proves crew membership, and has no business travelling to another endpoint.
+ */
+function fuelClient(): string {
+  const KEY = "habitabull.fuel.client";
+  try {
+    const have = window.localStorage.getItem(KEY);
+    if (have && /^[0-9a-f]{32}$/.test(have)) return have;
+    const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    window.localStorage.setItem(KEY, id);
+    return id;
+  } catch {
+    return "";
+  }
+}
+
+type Read = { estimate: Omit<Draft, "source"> } | { why: "miss" | "busy" | "later" | "off" };
+
+/**
+ * Ask /api/fuel to read a meal. A refusal is told apart from a miss, because
+ * "couldn't read that photo" is the wrong thing to say to somebody who was
+ * stopped by a limit: they would retake a perfectly good photo.
+ */
+async function readMeal(body: { image?: string | null; note: string }): Promise<Read> {
+  try {
+    const res = await fetch("/api/fuel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Fuel-Client": fuelClient() },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.status === 429) return { why: Number(data?.retryAfter) > 120 ? "later" : "busy" };
+    if (res.status === 503) return { why: "off" };
+    return data?.estimate ? { estimate: data.estimate } : { why: "miss" };
+  } catch {
+    return { why: "miss" };
+  }
+}
+
+/** What to say when a read didn't come back, by reason. `miss` is the caller's own line. */
+const REFUSED: Record<"busy" | "later" | "off", string> = {
+  busy: "That's a lot in a row. Give it a minute and try again.",
+  later: "Reading meals has hit its limit for now. Barcodes and your usuals still work.",
+  off: "Reading meals is switched off right now. Barcodes and your usuals still work.",
+};
+
+/** A reviewed draft becomes an entry at the moment it is logged. */
+function makeEntry(d: Draft, date: string): FuelEntry {
+  return { id: `f${Date.now()}`, date, at: nowHM(), name: d.name, source: d.source, items: d.items };
+}
+
+/**
+ * Downscale on the phone so a 12 MP photo becomes ~200 KB before it leaves.
+ * A very busy photo can still come out big, and the server refuses anything
+ * over ~1 MB, so it steps down until it fits rather than failing on Read it.
+ */
+const MAX_SEND = 1_350_000;
+async function toDataUrl(file: File): Promise<string | null> {
   try {
     const bmp = await createImageBitmap(file);
-    const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * s);
-    c.height = Math.round(bmp.height * s);
-    c.getContext("2d")?.drawImage(bmp, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.82);
+    for (const [max, q] of [[1280, 0.82], [1024, 0.72], [800, 0.65]] as const) {
+      const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * s);
+      c.height = Math.round(bmp.height * s);
+      c.getContext("2d")?.drawImage(bmp, 0, 0, c.width, c.height);
+      const url = c.toDataURL("image/jpeg", q);
+      if (url.startsWith("data:image/jpeg") && url.length <= MAX_SEND) return url;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -97,10 +176,8 @@ export default function Fuel({
       <Card className="mt-3 p-[18px]">
         {!on ? (
           <>
-            <p className="text-body text-dim">
-              Snap what you eat and see whether you got enough protein to recover. Nothing here counts against you,
-              there is no calorie target unless you want one, and it never leaves your phone.
-            </p>
+            <p className="text-body text-dim">{FUEL_PITCH}</p>
+            <p className="mt-3 text-caption text-dim">{FUEL_PRIVACY}</p>
             <div className="mt-4">
               <Pill size="sm" variant="ghost" onClick={onTurnOn}>
                 Turn on Fuel
@@ -145,11 +222,120 @@ export default function Fuel({
           entries={entries}
           onClose={() => setMode(null)}
           onSave={(d) => {
-            onSave({ id: `f${Date.now()}`, date: today, at: nowHM(), name: d.name, source: d.source, items: d.items });
+            onSave(makeEntry(d, today));
             setMode(null);
           }}
         />
       )}
+    </section>
+  );
+}
+
+/**
+ * "Did you eat?" on the after-workout screen.
+ *
+ * Only ever drawn when Fuel is already on. This is not a way in: Profile is
+ * the one place Fuel can be turned on, so somebody who never asked for food
+ * logging never sees food on the screen where they just finished a workout.
+ *
+ * One tap is the point. Your usuals sit here as chips and a tap logs one
+ * immediately, with Undo beside it, because the review screen is a step too
+ * many for the protein shake you have after every session. Anything else
+ * opens the same logging mode Profile uses. "Not yet" closes the card for
+ * this screen and nothing remembers that you said it.
+ *
+ * It is plain interface copy, never the bull. He does not talk about food.
+ */
+export function FuelPrompt({
+  entries,
+  date,
+  since,
+  onSave,
+  onRemove,
+}: {
+  entries: FuelEntry[];
+  date: string;
+  /** When the session ended ("HH:MM"), so the card counts only what came after. */
+  since: string | null;
+  onSave: (e: FuelEntry) => void;
+  onRemove: (id: string) => void;
+}) {
+  const [logging, setLogging] = useState(false);
+  const [closed, setClosed] = useState(false);
+  // Entries logged from this card, newest last, so Undo takes back the right one.
+  const [mine, setMine] = useState<string[]>([]);
+  if (closed) return null;
+
+  const after = loggedSince(entries, date, since);
+  const protein = sumTotals(after.map(entryTotals)).protein;
+  const quick = after.length === 0 ? usuals(entries, 3) : [];
+  const last = [...mine].reverse().find((id) => after.some((e) => e.id === id));
+
+  function save(d: Draft) {
+    const e = makeEntry(d, date);
+    onSave(e);
+    setMine((m) => [...m, e.id]);
+    setLogging(false);
+  }
+
+  return (
+    <section aria-label="Fuel" className="mt-2.5 rounded-2xl bg-card p-[18px]">
+      <p className="label text-dim">Fuel</p>
+      <div aria-live="polite">
+        {after.length > 0 ? (
+          <div className="mt-2 flex items-baseline justify-between gap-3">
+            <p className="text-emphasis text-fg">
+              <span className="tabular">{r0(protein)}</span> g protein since you finished.
+            </p>
+            {last && (
+              <button
+                type="button"
+                onClick={() => {
+                  onRemove(last);
+                  setMine((m) => m.filter((id) => id !== last));
+                }}
+                className="head tap shrink-0 text-caption text-dim transition-colors hover:text-fg"
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="mt-2 text-emphasis text-fg">Did you eat?</p>
+        )}
+      </div>
+
+      {quick.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {quick.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => save({ name: e.name, source: "again", items: e.items, question: null })}
+              className="head h-10 max-w-full truncate rounded-full border border-line-strong px-4 text-caption text-cyan transition-colors duration-quick hover:bg-raise/60"
+            >
+              {e.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center gap-2">
+        <Pill size="sm" variant="ghost" className="shrink-0" onClick={() => setLogging(true)}>
+          {after.length > 0 ? "Log more" : quick.length > 0 ? "Something else" : "Yes, log it"}
+        </Pill>
+        {after.length === 0 && (
+          <button
+            type="button"
+            onClick={() => setClosed(true)}
+            className="head tap shrink-0 px-2 text-caption text-dim transition-colors hover:text-fg"
+          >
+            Not yet
+          </button>
+        )}
+      </div>
+
+      {logging && <LogFood start="pick" entries={entries} onClose={() => setLogging(false)} onSave={save} />}
     </section>
   );
 }
@@ -236,18 +422,16 @@ function Pick({
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [miss, setMiss] = useState(false);
+  const [miss, setMiss] = useState<string | null>(null);
   const recent = usuals(entries);
 
   async function readText() {
     setBusy(true);
-    setMiss(false);
-    const res = await fetch("/api/fuel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: text }) })
-      .then((r) => r.json())
-      .catch(() => null);
+    setMiss(null);
+    const r = await readMeal({ note: text.slice(0, 500) });
     setBusy(false);
-    if (res?.estimate) onTyped({ ...res.estimate, source: "typed" });
-    else setMiss(true);
+    if ("estimate" in r) onTyped({ ...r.estimate, source: "typed" });
+    else setMiss(r.why === "miss" ? "Couldn't work that out. Try naming each food with an amount." : REFUSED[r.why]);
   }
 
   return (
@@ -277,6 +461,7 @@ function Pick({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="2 eggs, toast with butter, a protein shake"
+            maxLength={500}
             className="mt-2 min-h-24 w-full rounded-xl border border-line-strong bg-raise p-3 text-emphasis text-fg placeholder:text-dim"
           />
           <div className="mt-3">
@@ -284,7 +469,8 @@ function Pick({
               {busy ? "Reading…" : "Work it out"}
             </Pill>
           </div>
-          {miss && <p className="mt-3 text-caption text-fault">Couldn&apos;t work that out. Try naming each food with an amount.</p>}
+          <p className="mt-2 text-caption text-dim">{SENDS_TEXT}</p>
+          {miss && <p className="mt-3 text-caption text-fault">{miss}</p>}
         </Card>
       )}
 
@@ -316,7 +502,7 @@ function Photo({ onDone }: { onDone: (d: Draft) => void }) {
   const [image, setImage] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [miss, setMiss] = useState(false);
+  const [miss, setMiss] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -325,13 +511,11 @@ function Photo({ onDone }: { onDone: (d: Draft) => void }) {
 
   async function read() {
     setBusy(true);
-    setMiss(false);
-    const res = await fetch("/api/fuel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, note }) })
-      .then((r) => r.json())
-      .catch(() => null);
+    setMiss(null);
+    const r = await readMeal({ image, note: note.slice(0, 500) });
     setBusy(false);
-    if (res?.estimate) onDone({ ...res.estimate, source: "photo" });
-    else setMiss(true);
+    if ("estimate" in r) onDone({ ...r.estimate, source: "photo" });
+    else setMiss(r.why === "miss" ? "Couldn't read that photo. Add a few words about what it is and try again." : REFUSED[r.why]);
   }
 
   return (
@@ -345,7 +529,10 @@ function Photo({ onDone }: { onDone: (d: Draft) => void }) {
         hidden
         onChange={async (e) => {
           const f = e.target.files?.[0];
-          if (f) setImage(await toDataUrl(f));
+          if (!f) return;
+          const url = await toDataUrl(f);
+          setImage(url);
+          setMiss(url ? null : "Couldn't open that photo. Try taking it again.");
         }}
       />
       {image ? (
@@ -356,17 +543,20 @@ function Photo({ onDone }: { onDone: (d: Draft) => void }) {
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Where it's from, sizes, what you left. e.g. Church's, ate half the fries"
+            maxLength={500}
             className="mt-4 min-h-20 w-full rounded-xl border border-line-strong bg-raise p-3 text-emphasis text-fg placeholder:text-dim"
           />
-          {miss && <p className="mt-3 text-caption text-fault">Couldn&apos;t read that photo. Add a few words about what it is and try again.</p>}
+          {miss && <p className="mt-3 text-caption text-fault">{miss}</p>}
           <div className="mt-auto pt-6">
             <Pill disabled={busy} onClick={read}>
               {busy ? "Reading your plate…" : "Read it"}
             </Pill>
+            <p className="mt-2 text-center text-caption text-dim">{SENDS_PHOTO}</p>
           </div>
         </>
       ) : (
         <div className="mt-auto pt-6">
+          {miss && <p className="mb-3 text-caption text-fault">{miss}</p>}
           <Pill onClick={() => input.current?.click()}>Open the camera</Pill>
         </div>
       )}

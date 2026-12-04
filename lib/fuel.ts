@@ -214,3 +214,24 @@ export function usuals(entries: FuelEntry[], max = 6): FuelEntry[] {
   }
   return out;
 }
+
+/** "HH:MM" in local time from an ISO timestamp, or null if there isn't one. */
+export function localHM(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * What was logged on `date` at or after `from` ("HH:MM"), oldest first.
+ *
+ * For the after-workout prompt: "did you eat?" is a question about after the
+ * session, and the answer is whatever went in the log since it ended. With no
+ * time to go on it is nothing rather than the whole day, because a breakfast
+ * logged at eight is not an answer to a question asked at six.
+ */
+export function loggedSince(entries: FuelEntry[], date: string, from: string | null): FuelEntry[] {
+  if (!from) return [];
+  return entries.filter((e) => e.date === date && e.at >= from).sort((a, b) => a.at.localeCompare(b.at));
+}

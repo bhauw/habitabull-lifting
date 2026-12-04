@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FuelPrompt } from "./Fuel";
 import { Pill, Stat } from "./ui";
 import { crewCode, enabled, sharePhoto } from "@/lib/cloud";
 import { nameOf } from "@/lib/exercises";
+import { localHM, type FuelEntry } from "@/lib/fuel";
 import { addPhoto, listPhotos, photoData } from "@/lib/photos";
 import type { Profile, Session } from "@/lib/types";
 
@@ -36,6 +38,7 @@ export default function AfterWorkout({
   onProfile,
   onSave,
   onSkip,
+  fuel,
 }: {
   session: Session;
   records: string[];
@@ -43,6 +46,11 @@ export default function AfterWorkout({
   onProfile: (p: Profile) => void;
   onSave: (note: string | undefined) => void;
   onSkip: () => void;
+  /**
+   * Present only when Fuel is on. Absent, the screen has no food on it at all:
+   * this is never where Fuel gets turned on, Profile is.
+   */
+  fuel?: { entries: FuelEntry[]; onAdd: (e: FuelEntry) => void; onRemove: (id: string) => void };
 }) {
   const remembered = profile.sharePhotos === true;
   const [note, setNote] = useState(session.note ?? "");
@@ -185,6 +193,16 @@ export default function AfterWorkout({
           className="mt-2.5 w-full resize-none rounded-xl bg-raise p-3.5 text-emphasis italic leading-snug text-fg placeholder:text-dim focus:outline-none focus:ring-2 focus:ring-cyan"
         />
       </div>
+
+      {fuel && (
+        <FuelPrompt
+          entries={fuel.entries}
+          date={session.date}
+          since={localHM(session.completedAt ?? session.startedAt)}
+          onSave={fuel.onAdd}
+          onRemove={fuel.onRemove}
+        />
+      )}
 
       {canShare && (
         <label className="mt-2.5 flex cursor-pointer items-center gap-3.5 rounded-2xl bg-card p-[18px]">

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { validBarcode, parseProduct } from "./barcode";
 import { matchFood } from "./foods";
 import {
   dayTotals,
   entryTotals,
+  localHM,
+  loggedSince,
   macrosAgree,
   proteinTarget,
   saneEstimate,
@@ -156,5 +160,67 @@ describe("barcodes", () => {
   it("is null when the product is missing or has no nutrition", () => {
     expect(parseProduct({ status: 0 })).toBeNull();
     expect(parseProduct({ status: 1, product: { product_name: "x", nutriments: {} } })).toBeNull();
+  });
+});
+
+describe("after the workout", () => {
+  const day = "2026-11-24";
+  const log = [
+    entry({ id: "breakfast", at: "08:10" }),
+    entry({ id: "shake", at: "18:42" }),
+    entry({ id: "dinner", at: "19:30" }),
+    entry({ id: "yesterday", date: "2026-11-23", at: "20:00" }),
+  ];
+
+  it("counts only what was logged that day from the end of the session on", () => {
+    expect(loggedSince(log, day, "18:40").map((e) => e.id)).toEqual(["shake", "dinner"]);
+  });
+
+  it("is nothing without a time, not the whole day", () => {
+    expect(loggedSince(log, day, null)).toEqual([]);
+  });
+
+  it("reads a session timestamp as local hours and minutes", () => {
+    const iso = new Date(2026, 10, 24, 18, 5).toISOString();
+    expect(localHM(iso)).toBe("18:05");
+    expect(localHM(undefined)).toBeNull();
+    expect(localHM("not a date")).toBeNull();
+  });
+});
+
+/*
+  Lucy, Dec 3, before she merges: the opt-in said photos "never leave your
+  phone", and meal photos and typed notes go to gpt-4o through the NYU proxy.
+  These hold the copy to what the code does.
+*/
+describe("what Fuel says about privacy", () => {
+  // Comments may quote the old wording to explain why it went; only code counts.
+  const src = readFileSync(join(process.cwd(), "components/Fuel.tsx"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const privacy = /FUEL_PRIVACY =\s*"([^"]+)"/.exec(src)?.[1] ?? "";
+
+  it("never claims nothing leaves the phone", () => {
+    expect(src).not.toMatch(/never leaves? (your|the) phone|stays? on your phone, always|nothing leaves/i);
+  });
+
+  it("names what is sent and where, on the switch that turns it on", () => {
+    expect(privacy).toMatch(/photo/i);
+    expect(privacy).toMatch(/type/i);
+    expect(privacy).toMatch(/sent/i);
+    expect(privacy).toMatch(/GPT-4o/);
+    expect(privacy).toMatch(/NYU/);
+    expect(src).toMatch(/<p[^>]*>\{FUEL_PRIVACY\}<\/p>/);
+  });
+
+  it("says so again beside each button that sends something", () => {
+    expect(src).toMatch(/\{SENDS_PHOTO\}/);
+    expect(src).toMatch(/\{SENDS_TEXT\}/);
+  });
+
+  it("matches the model the route actually calls", () => {
+    const route = readFileSync(join(process.cwd(), "app/api/fuel/route.ts"), "utf8");
+    expect(route).toMatch(/MODEL = "openai\/gpt-4o"/);
+    expect(route).toMatch(/itp-ima-replicate-proxy/);
   });
 });

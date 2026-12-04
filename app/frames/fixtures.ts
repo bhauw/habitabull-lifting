@@ -1,4 +1,5 @@
 import type { CrewDay, CrewMember, CrewPhoto } from "@/lib/cloud";
+import type { FuelEntry } from "@/lib/fuel";
 import type { AppState, WeighIn, Profile, Routine, Session } from "@/lib/types";
 
 /**
@@ -256,3 +257,18 @@ export const crewFeed: CrewPhoto[] = [
 ];
 
 export const noop = () => {};
+
+/*
+  Fuel, for the frames that show it on. A few usuals from earlier days (so the
+  after-workout card has chips to offer) and two meals today (so the Profile
+  card has a figure and a list). Numbers are the reference table's.
+*/
+const per = (kcal: number, protein: number, carbs: number, fat: number) => ({ kcal, protein, carbs, fat });
+export const fuel: FuelEntry[] = [
+  { id: "f1", date: iso(2), at: "19:05", name: "Protein shake", source: "barcode", items: [{ name: "whey protein", grams: 32, per100: per(400, 78, 9, 6), basis: "label" }] },
+  { id: "f2", date: iso(2), at: "20:10", name: "Chicken rice bowl", source: "photo", items: [{ name: "chicken breast", grams: 150, per100: per(165, 31, 0, 3.6), basis: "table" }, { name: "white rice", grams: 220, per100: per(130, 2.7, 28, 0.3), basis: "table" }] },
+  { id: "f3", date: iso(1), at: "08:20", name: "Greek yogurt and berries", source: "typed", items: [{ name: "greek yogurt", grams: 200, per100: per(97, 9, 3.9, 5), basis: "table" }, { name: "blueberries", grams: 80, per100: per(57, 0.7, 14, 0.3), basis: "table" }] },
+  { id: "f4", date: iso(0), at: "08:30", name: "Eggs on toast", source: "photo", items: [{ name: "egg", grams: 100, per100: per(155, 13, 1.1, 11), basis: "table" }, { name: "toast", grams: 60, per100: per(265, 9, 49, 3.2), basis: "table" }] },
+  { id: "f5", date: iso(0), at: "13:00", name: "Chicken rice bowl", source: "again", items: [{ name: "chicken breast", grams: 150, per100: per(165, 31, 0, 3.6), basis: "table" }, { name: "white rice", grams: 220, per100: per(130, 2.7, 28, 0.3), basis: "table" }] },
+];
+export const fuelState: AppState = { ...state, fuelOn: true, fuel };

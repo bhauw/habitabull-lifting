@@ -237,7 +237,11 @@ export interface AppState {
   weighIns?: WeighIn[];
   /** Fuel is opt-in. Undefined and false both mean off. */
   fuelOn?: boolean;
-  /** What was eaten, oldest first. Never leaves the device. */
+  /**
+   * What was eaten, oldest first. The log itself stays on the device (and in
+   * the backup file); only a photo or typed note sent to /api/fuel to be read
+   * ever leaves it, and that is not stored.
+   */
   fuel?: FuelEntry[];
   /** Lifts somebody added that the library does not have. */
   customExercises?: Exercise[];

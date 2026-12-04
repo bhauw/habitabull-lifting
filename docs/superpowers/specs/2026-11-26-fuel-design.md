@@ -18,12 +18,14 @@ ever goes up during a day, and "enough" is a finish line, not a ceiling.
 
 | Rule elsewhere in the app | How Fuel keeps it |
 | --- | --- |
-| Off until asked for (crew) | `fuelOn` is unset for everyone. Profile shows one ghost button to turn it on. |
-| Stays on the phone | Entries live in `habitabull.v1` beside weigh-ins, go into the backup file, never to the crew. |
+| Off until asked for (crew) | `fuelOn` is unset for everyone. Profile shows one ghost button to turn it on, and Profile is the only place that can. |
+| The log stays on the phone | Entries live in `habitabull.v1` beside weigh-ins, go into the backup file, never to the crew. What leaves is what you ask to have read: a meal photo or typed text goes to gpt-4o through the NYU proxy, and a barcode's digits go to Open Food Facts. The opt-in says so, and so does each button that sends. |
 | A miss is an absence | An empty day shows nothing. No streaks, no red, no "over". Calories are a quiet caption, never a target. |
 | No number you can fail daily (no goal weight) | The only target is protein, from the latest weigh-in at 1.6 g/kg. No weigh-in, no target. |
 | The model proposes, the rules decide (`/api/generate`) | The model names foods and guesses grams. `lib/foods.ts` supplies the numbers for every food it knows; a label or barcode supplies them for packaged food. The model's own numbers survive only for foods we have never heard of, and are marked. |
-| Works with the endpoint dead | Every failure returns `{ estimate: null }`. Typing, barcodes and "your usuals" all work without the model. |
+| Works with the endpoint dead | Every failure returns `{ estimate: null }`. Barcodes and "your usuals" work without the model; photos and typed text need it. `FUEL_AI_OFF=1` turns the model off on purpose. |
+| The bull is on your side | He never talks about food. `voice.test.ts` fails if any line he can say, or any screen he stands on, mentions it. |
+| Nobody gets a free gpt-4o | `/api/fuel` is same-origin only, size- and shape-checked, and rate limited per device, per IP and per instance (`lib/server/ratelimit.ts`). Its output is only ever food names, grams and one short question. |
 | One action fill per screen | "Take a photo" / "Read it" / "Look it up" / "Log it". Everything else is a ghost. |
 
 ## Where it lives
@@ -68,11 +70,17 @@ combinations into separate items.
 | `components/Fuel.tsx` | The Profile card and the logging mode. |
 | `lib/types.ts`, `lib/storage.ts`, `lib/backup.ts`, `components/Profile.tsx`, `app/page.tsx`, `app/frames/page.tsx` | Wiring, a few lines each. |
 
+## Decided (Lucy, Dec 3)
+
+- Both. Profile stays the home and the only switch; when Fuel is on, the
+  after-workout screen asks "Did you eat?" with your usuals as one-tap chips
+  (Undo beside them) and "Something else" for the full logging mode.
+- The bull never speaks about food. His old `done` line "Go eat something."
+  went too.
+- The opt-in now says photos and typed notes are sent to be read.
+- `/api/fuel` is rate limited (see the table above).
+
 ## Open questions
 
-- Is Profile the right home, or does "did you eat after training" belong on
-  the after-workout screen as a one-tap prompt?
-- Should the bull speak here? A line in `voice.ts` for "Fed" is tempting and
-  is also exactly how this becomes a nag. Left out.
 - Does the proxy keep serving `openai/gpt-4o` with `image_input`? Text was
   verified live on 2026-11-26. Photos need one real test on a phone.

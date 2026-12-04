@@ -404,6 +404,17 @@ function gallery(challenge: Challenge) {
                 onSkip={f.noop}
               />
             </Frame>
+            <Frame n="16b" name="After the workout · Fuel on" note="Only when Fuel is on; it is never turned on from here. Your usuals log in one tap with Undo beside them, anything else opens the logging mode. Plain copy, not the bull: he never talks about food.">
+              <AfterWorkout
+                session={f.lastSession}
+                records={[]}
+                profile={f.profile}
+                onProfile={f.noop}
+                onSave={f.noop}
+                onSkip={f.noop}
+                fuel={{ entries: f.fuel, onAdd: f.noop, onRemove: f.noop }}
+              />
+            </Frame>
           </Group>
 
           <Group title="The record" sub="Progress you can see, without a score attached to it.">
@@ -423,7 +434,20 @@ function gallery(challenge: Challenge) {
                 today={f.today}
                 onProfile={f.noop}
                 onWeighIn={f.noop}
-                  onFuel={() => {}}
+                onFuel={f.noop}
+                onImport={f.noop}
+                onEditPlan={f.noop}
+                onEditWeek={f.noop}
+              />
+            </Frame>
+            <Frame n="08c" name="Profile · Fuel on" tab="profile" note="Protein is the figure because it serves the training; calories are a quiet caption and nothing ever says over. The opt-in says plainly that photos and typed notes are sent to GPT-4o to be read.">
+              <ProfileScreen
+                profile={f.profile}
+                state={f.fuelState}
+                today={f.today}
+                onProfile={f.noop}
+                onWeighIn={f.noop}
+                onFuel={f.noop}
                 onImport={f.noop}
                 onEditPlan={f.noop}
                 onEditWeek={f.noop}
