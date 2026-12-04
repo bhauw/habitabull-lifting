@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validBarcode, parseProduct } from "./barcode";
 import { matchFood } from "./foods";
@@ -222,5 +222,26 @@ describe("what Fuel says about privacy", () => {
     const route = readFileSync(join(process.cwd(), "app/api/fuel/route.ts"), "utf8");
     expect(route).toMatch(/MODEL = "openai\/gpt-4o"/);
     expect(route).toMatch(/itp-ima-replicate-proxy/);
+  });
+});
+
+/*
+  Lucy, Dec 3: Fuel can only be turned on from Profile. The after-workout
+  card asks "Did you eat?" only once it is already on. This fails the day any
+  other screen learns to switch it on.
+*/
+describe("where Fuel can be turned on", () => {
+  it("is Profile, and only Profile", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((d) =>
+        d.isDirectory() ? walk(join(dir, d.name)) : /\.tsx?$/.test(d.name) && !/\.test\./.test(d.name) ? [join(dir, d.name)] : []
+      );
+    // Restoring a saved state (storage, backup) keeps a choice already made;
+    // the frame gallery's fixture is not the app.
+    const restoring = new Set(["lib/storage.ts", "lib/backup.ts", "app/frames/fixtures.ts"]);
+    const setters = ["app", "components", "lib"]
+      .flatMap(walk)
+      .filter((f) => !restoring.has(f) && /fuelOn:\s*true/.test(readFileSync(join(process.cwd(), f), "utf8")));
+    expect(setters).toEqual(["components/Profile.tsx"]);
   });
 });
