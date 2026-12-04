@@ -101,7 +101,8 @@ async function readMeal(body: { image?: string | null; note: string }): Promise<
     });
     const data = await res.json().catch(() => null);
     if (res.status === 429) return { why: Number(data?.retryAfter) > 120 ? "later" : "busy" };
-    if (res.status === 503) return { why: "off" };
+    // Only the route's own kill switch says "off"; any other 503 is a failure.
+    if (res.status === 503 && data?.off === true) return { why: "off" };
     return data?.estimate ? { estimate: data.estimate } : { why: "miss" };
   } catch {
     return { why: "miss" };

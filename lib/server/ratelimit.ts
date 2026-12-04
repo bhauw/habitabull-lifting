@@ -91,7 +91,12 @@ export function allOf(checks: { lim: ReturnType<typeof limiter>; key: string | n
   return { ok: true };
 }
 
-/** The first address in X-Forwarded-For (Vercel sets it), else X-Real-IP. */
+/**
+ * The first address in X-Forwarded-For, else X-Real-IP. On Vercel both are
+ * set by the platform from the real connection, so a client cannot choose
+ * its own. Hosted somewhere that passes them through untouched, they could
+ * be forged, and the per-IP limit would only be as good as the global one.
+ */
 export function clientIp(req: Request): string | null {
   const fwd = req.headers.get("x-forwarded-for");
   const first = fwd?.split(",")[0]?.trim();
