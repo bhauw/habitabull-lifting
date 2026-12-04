@@ -4,6 +4,11 @@
  * Banned: "crush it", "beast mode", "no excuses", "don't lose your streak",
  * and anything that makes missing a day feel like a moral failure. He notices
  * you were gone; he does not punish you for it.
+ *
+ * He never talks about food. Not eating, not protein, not "earning" a meal.
+ * Food is Fuel's job, it is opt-in, and a mascot telling somebody to eat is
+ * one bad week away from telling them what not to eat. voice.test.ts fails
+ * if any line here so much as mentions it.
  */
 
 export type Mood = "greet" | "return" | "midset" | "done" | "pr" | "rest" | "first" | "stopped";
@@ -42,7 +47,7 @@ const LINES: Record<Mood, string[]> = {
   done: [
     "Logged. That's another one on the board.",
     "Done. See you next session.",
-    "That's the work. Go eat something.",
+    "That's the work. Rest up.",
   ],
   pr: [
     "That's a personal best. Say it out loud.",
@@ -56,7 +61,7 @@ const LINES: Record<Mood, string[]> = {
   ],
   /*
     Walking out mid-session, which `done` must never be used for: "That's the
-    work. Go eat something." said to somebody who stopped after two sets is the
+    work. Rest up." said to somebody who stopped after two sets is the
     app congratulating them for something they know they did not do, and that is
     how a voice stops being trusted.
 
@@ -71,6 +76,11 @@ const LINES: Record<Mood, string[]> = {
     "Called it. Your plan is where you left it.",
   ],
 };
+
+/** Every line the bull can say from the pools, for the tests that police them. */
+export function allLines(): string[] {
+  return Object.values(LINES).flat();
+}
 
 /** Deterministic per seed so the line doesn't reshuffle on every re-render. */
 export function line(mood: Mood, seed: number | string = 0): string {
